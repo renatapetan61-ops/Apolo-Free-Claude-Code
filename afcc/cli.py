@@ -102,19 +102,20 @@ def _write_codex_config(base: str, model: str, token: str) -> Path:
 def _write_opencode_config(base: str, model: str, token: str) -> Path:
     home = Path.home() / ".config" / "afcc" / "clients" / "opencode"
     home.mkdir(parents=True, exist_ok=True)
-    # OpenCode reads this isolated config through OPENCODE_CONFIG, preserving the user's own config.
-    model_id = model
+    # XDG_CONFIG_HOME isolates this profile without editing the user's normal OpenCode config.
+    model_id = "default"
     config = {
         "$schema": "https://opencode.ai/config.json",
-        "provider": {
+        "model": f"afcc/{model_id}",
+        "providers": {
             "afcc": {
-                "npm": "@ai-sdk/openai-compatible",
                 "name": "AFCC local gateway",
-                "options": {"baseURL": f"{base}/v1", "apiKey": token},
-                "models": {model_id: {"name": model_id, "tool_call": True}},
+                "env": ["AFCC_LOCAL_API_KEY"],
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {"baseURL": f"{base}/v1"},
+                "models": {model_id: {"name": "AFCC default model", "modelID": model}},
             }
         },
-        "model": f"afcc/{model_id}",
     }
     path = home / "opencode.json"
     path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
@@ -149,7 +150,8 @@ def _launch(binary: str, profile: str, args: list[str]):
         env["OPENAI_API_KEY"] = token
     elif profile == "opencode":
         opencode_config = _write_opencode_config(base, model, token)
-        env["OPENCODE_CONFIG"] = str(opencode_config)
+        env["XDG_CONFIG_HOME"] = str(opencode_config.parent.parent)
+        env["AFCC_LOCAL_API_KEY"] = token
         env["OPENAI_API_KEY"] = token
     else:
         env["OPENAI_BASE_URL"] = f"{base}/v1"
