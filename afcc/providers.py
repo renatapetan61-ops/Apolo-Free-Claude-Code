@@ -19,6 +19,8 @@ def _api_key(route: Route) -> str:
     env_name = route.provider.get("api_key_env")
     key = os.getenv(env_name, "") if env_name else ""
     key = key or route.provider.get("api_key", "")
+    if not key and route.provider.get("api_key_optional"):
+        return "afcc-local"
     if not key:
         raise ProviderError(
             f"Missing credential: set {env_name or 'provider api_key'} for {route.provider_name}",
