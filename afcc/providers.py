@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import itertools
 import json
 import os
 import threading
@@ -18,7 +17,7 @@ class ProviderError(RuntimeError):
         self.status_code = status_code
 
 
-_key_counter = itertools.count()
+_key_counters: dict[tuple[str, tuple[str, ...]], int] = {}
 _key_lock = threading.Lock()
 
 
@@ -29,18 +28,63 @@ def _api_key(route: Route) -> str:
         env_names = [env_names]
     available = [(name, os.getenv(name, "")) for name in (env_names or []) if os.getenv(name)]
     if available:
+        key = (route.provider_name, tuple(name for name, _ in available))
         with _key_lock:
-            index = next(_key_counter) % len(available)
+            index = _key_counters.get(key, 0) % len(available)
+            _key_counters[key] = index + 1
         return available[index][1]
     key = route.provider.get("api_key", "")
     if key:
         return key
     if route.provider.get("api_key_optional"):
         return "afcc-local"
+    if route.provider_name.startswith("puter"):
+        setup_command = (
+            "afcc setup puter-native"
+            if route.provider_name == "puter-native"
+            else "afcc setup puter"
+        )
+        raise ProviderError(
+            "Puter auth token is missing. Set PUTER_AUTH_TOKEN in your .env file "
+            f"or run '{setup_command}'. Create a token at https://puter.com/dashboard.",
+            401,
+        )
     label = ", ".join(env_names or []) or "provider api_key"
     raise ProviderError(
         f"Missing credential: set one of [{label}] for {route.provider_name}",
         401,
+    )
+
+
+def _upstream_error(route: Route, status_code: int, detail: str) -> ProviderError:
+    """Normalize provider errors while preserving useful upstream diagnostics."""
+    excerpt = detail.strip().replace("\n", " ")[:600]
+    if route.provider_name == "puter":
+        lowered = detail.lower()
+        if status_code in (401, 403):
+            message = (
+                "Puter rejected PUTER_AUTH_TOKEN (invalid, expired, or not authorized). "
+                "Create a new token at https://puter.com/dashboard and update PUTER_AUTH_TOKEN."
+            )
+        elif status_code == 402 or any(
+            marker in lowered for marker in ("quota", "credit", "insufficient balance", "usage limit")
+        ):
+            message = (
+                "Puter account quota or usage allowance is exhausted. Check your Puter account "
+                "and billing/usage settings at https://puter.com/dashboard. The User-Pays model "
+                "may charge usage to your Puter account."
+            )
+        elif status_code == 429:
+            message = (
+                "Puter rate limit or account quota reached. Wait and retry, or check usage "
+                "limits at https://puter.com/dashboard."
+            )
+        else:
+            message = f"Puter API returned HTTP {status_code}: {excerpt or 'no error details'}"
+        return ProviderError(message, status_code)
+    return ProviderError(
+        f"{route.provider_name}: {status_code} {excerpt}",
+        status_code,
     )
 
 
@@ -131,8 +175,12 @@ def _openai_payload(body: dict[str, Any], model: str, stream: bool) -> dict[str,
         "stream": stream,
         "max_tokens": body.get("max_tokens", 4096),
     }
-    for src, dst in (("temperature", "temperature"), ("top_p", "top_p"),
-                     ("stop_sequences", "stop")):
+    for src, dst in (
+        ("temperature", "temperature"), ("top_p", "top_p"),
+        ("stop_sequences", "stop"), ("presence_penalty", "presence_penalty"),
+        ("frequency_penalty", "frequency_penalty"), ("seed", "seed"),
+        ("reasoning_effort", "reasoning_effort"),
+    ):
         if src in body:
             payload[dst] = body[src]
     if body.get("tools"):
@@ -145,6 +193,8 @@ def _openai_payload(body: dict[str, Any], model: str, stream: bool) -> dict[str,
             payload["tool_choice"] = "required"
         elif isinstance(choice, dict) and choice.get("type") == "auto":
             payload["tool_choice"] = "auto"
+        elif isinstance(choice, dict) and choice.get("type") == "none":
+            payload["tool_choice"] = "none"
         else:
             payload["tool_choice"] = choice
     return payload
@@ -152,28 +202,34 @@ def _openai_payload(body: dict[str, Any], model: str, stream: bool) -> dict[str,
 
 def _anthropic_payload(body: dict[str, Any], model: str) -> dict[str, Any]:
     payload = dict(body)
+    payload.pop("_afcc_forward_headers", None)
     payload["model"] = model
     payload.pop("stream", None)
     return payload
 
 
-def _anthropic_headers(route: Route) -> dict[str, str]:
-    return {
+def _anthropic_headers(route: Route, forwarded: dict[str, str] | None = None) -> dict[str, str]:
+    headers = {
         "x-api-key": _api_key(route),
         "anthropic-version": route.provider.get("anthropic_version", "2023-06-01"),
         "content-type": "application/json",
     }
+    for name, value in (forwarded or {}).items():
+        lowered = name.lower()
+        if lowered in {"anthropic-version", "anthropic-beta"}:
+            headers[lowered] = value
+    return headers
 
 
 async def request_anthropic(route: Route, body: dict[str, Any], timeout: float) -> dict[str, Any]:
     base = route.provider.get("base_url", "https://api.anthropic.com").rstrip("/")
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post(
-            f"{base}/v1/messages", headers=_anthropic_headers(route),
+            f"{base}/v1/messages", headers=_anthropic_headers(route, body.get("_afcc_forward_headers")),
             json=_anthropic_payload(body, route.model),
         )
     if response.is_error:
-        raise ProviderError(f"{route.provider_name}: {response.status_code} {response.text[:800]}", response.status_code)
+        raise _upstream_error(route, response.status_code, response.text)
     return response.json()
 
 
@@ -182,11 +238,11 @@ async def stream_anthropic(route: Route, body: dict[str, Any], timeout: float) -
     payload = _anthropic_payload(body, route.model)
     payload["stream"] = True
     async with httpx.AsyncClient(timeout=timeout) as client, client.stream(
-        "POST", f"{base}/v1/messages", headers=_anthropic_headers(route), json=payload
+        "POST", f"{base}/v1/messages", headers=_anthropic_headers(route, body.get("_afcc_forward_headers")), json=payload
     ) as response:
             if response.is_error:
                 detail = (await response.aread()).decode("utf-8", "replace")
-                raise ProviderError(f"{route.provider_name}: {response.status_code} {detail[:800]}", response.status_code)
+                raise _upstream_error(route, response.status_code, detail)
             async for line in response.aiter_lines():
                 if line.startswith(("event:", "data:")):
                     yield line + "\n"
@@ -202,12 +258,28 @@ async def request_openai(route: Route, body: dict[str, Any], timeout: float) -> 
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post(f"{base}/chat/completions", headers=headers, json=payload)
     if response.is_error:
-        raise ProviderError(f"{route.provider_name}: {response.status_code} {response.text[:800]}", response.status_code)
+        raise _upstream_error(route, response.status_code, response.text)
     data = response.json()
     choice = (data.get("choices") or [{}])[0]
     message = choice.get("message", {})
     content = message.get("content") or ""
-    blocks = [{"type": "text", "text": content}] if content else []
+    if isinstance(content, str):
+        blocks = [{"type": "text", "text": content}] if content else []
+    elif isinstance(content, list):
+        blocks = []
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "text":
+                blocks.append({"type": "text", "text": part.get("text", "")})
+            elif isinstance(part, dict) and part.get("type") == "image":
+                url = (part.get("image_url") or {}).get("url", "")
+                if url.startswith("data:") and "," in url:
+                    header, encoded = url.split(",", 1)
+                    blocks.append({"type": "image", "source": {
+                        "type": "base64", "media_type": header[5:].split(";", 1)[0],
+                        "data": encoded,
+                    }})
+    else:
+        blocks = []
     for call in message.get("tool_calls", []):
         fn = call.get("function", {})
         try:
@@ -218,79 +290,138 @@ async def request_openai(route: Route, body: dict[str, Any], timeout: float) -> 
                        "name": fn.get("name", "tool"), "input": args})
     usage = data.get("usage", {})
     finish = choice.get("finish_reason")
-    stop_reason = "tool_use" if finish == "tool_calls" else (
-        "max_tokens" if finish == "length" else "end_turn"
-    )
+    stop_reason = _anthropic_stop_reason(finish, bool(message.get("tool_calls")))
+    details = usage.get("prompt_tokens_details") or {}
     return {
         "id": data.get("id", "msg_afcc"), "type": "message", "role": "assistant",
         "model": route.model, "content": blocks, "stop_reason": stop_reason,
         "stop_sequence": None,
-        "usage": {"input_tokens": usage.get("prompt_tokens", 0),
-                  "output_tokens": usage.get("completion_tokens", 0)},
+        "usage": {
+            "input_tokens": usage.get("prompt_tokens", 0),
+            "output_tokens": usage.get("completion_tokens", 0),
+            "cache_read_input_tokens": details.get("cached_tokens", 0),
+        },
     }
+
+
+def _anthropic_stop_reason(reason: str | None, has_tools: bool = False) -> str:
+    if has_tools or reason in ("tool_calls", "function_call"):
+        return "tool_use"
+    if reason == "length":
+        return "max_tokens"
+    if reason in ("content_filter", "refusal"):
+        return "refusal"
+    return "end_turn"
 
 
 async def stream_openai_as_anthropic(
     route: Route, body: dict[str, Any], timeout: float
 ) -> AsyncIterator[str]:
-    """Translate OpenAI SSE into Anthropic SSE. Tool arguments are emitted as a final JSON delta."""
+    """Translate OpenAI-compatible SSE into the Anthropic Messages event protocol."""
     key = _api_key(route)
     base = route.provider.get("base_url", "").rstrip("/")
     headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
     payload = _openai_payload(body, route.model, True)
+    payload["stream_options"] = {"include_usage": True}
     async with httpx.AsyncClient(timeout=timeout) as client, client.stream(
         "POST", f"{base}/chat/completions", headers=headers, json=payload
     ) as response:
-            if response.is_error:
-                detail = (await response.aread()).decode("utf-8", "replace")
-                raise ProviderError(f"{route.provider_name}: {response.status_code} {detail[:800]}", response.status_code)
-            yield _sse("message_start", {"type": "message_start", "message": {
-                "id": "msg_afcc_stream", "type": "message", "role": "assistant",
-                "model": route.model, "content": [], "stop_reason": None,
-                "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0}
-            }})
-            yield _sse("content_block_start", {"type": "content_block_start", "index": 0,
-                "content_block": {"type": "text", "text": ""}})
-            tool_calls: dict[int, dict[str, Any]] = {}
-            async for line in response.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if raw == "[DONE]":
-                    break
-                try:
-                    chunk = json.loads(raw)
-                except json.JSONDecodeError:
-                    continue
-                for choice in chunk.get("choices", []):
-                    delta = choice.get("delta", {})
-                    if delta.get("content"):
-                        yield _sse("content_block_delta", {"type": "content_block_delta", "index": 0,
-                            "delta": {"type": "text_delta", "text": delta["content"]}})
-                    for tc in delta.get("tool_calls", []):
-                        idx = tc.get("index", 0)
-                        slot = tool_calls.setdefault(idx, {"id": "", "name": "", "arguments": ""})
-                        slot["id"] += tc.get("id", "")
-                        fn = tc.get("function", {})
-                        slot["name"] += fn.get("name", "")
-                        slot["arguments"] += fn.get("arguments", "")
-            yield _sse("content_block_stop", {"type": "content_block_stop", "index": 0})
-            for offset, tool in enumerate(tool_calls.values(), start=1):
-                try:
-                    args = json.loads(tool["arguments"] or "{}")
-                except json.JSONDecodeError:
-                    args = {}
-                yield _sse("content_block_start", {"type": "content_block_start", "index": offset,
-                    "content_block": {"type": "tool_use", "id": tool["id"] or f"toolu_{offset}",
-                    "name": tool["name"] or "tool", "input": {}}})
-                yield _sse("content_block_delta", {"type": "content_block_delta", "index": offset,
-                    "delta": {"type": "input_json_delta", "partial_json": json.dumps(args)}})
-                yield _sse("content_block_stop", {"type": "content_block_stop", "index": offset})
-            yield _sse("message_delta", {"type": "message_delta",
-                "delta": {"stop_reason": "tool_use" if tool_calls else "end_turn", "stop_sequence": None},
-                "usage": {"output_tokens": 0}})
-            yield _sse("message_stop", {"type": "message_stop"})
+        if response.is_error:
+            detail = (await response.aread()).decode("utf-8", "replace")
+            raise _upstream_error(route, response.status_code, detail)
 
+        message_id = "msg_afcc_stream"
+        output_tokens = 0
+        stop_reason = "end_turn"
+        text_open = False
+        text_index = 0
+        next_index = 0
+        tools: dict[int, dict[str, Any]] = {}
+        yield _sse("message_start", {"type": "message_start", "message": {
+            "id": message_id, "type": "message", "role": "assistant",
+            "model": route.model, "content": [], "stop_reason": None,
+            "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0}
+        }})
+
+        async for line in response.aiter_lines():
+            if not line.startswith("data:"):
+                continue
+            raw = line[5:].strip()
+            if raw == "[DONE]":
+                break
+            try:
+                chunk = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            usage = chunk.get("usage") or {}
+            output_tokens = usage.get("completion_tokens", output_tokens)
+
+            for choice in chunk.get("choices", []):
+                delta = choice.get("delta") or {}
+                if delta.get("content"):
+                    if not text_open:
+                        text_index = next_index
+                        next_index += 1
+                        text_open = True
+                        yield _sse("content_block_start", {
+                            "type": "content_block_start", "index": text_index,
+                            "content_block": {"type": "text", "text": ""},
+                        })
+                    yield _sse("content_block_delta", {
+                        "type": "content_block_delta", "index": text_index,
+                        "delta": {"type": "text_delta", "text": delta["content"]},
+                    })
+
+                for call in delta.get("tool_calls", []):
+                    slot_index = call.get("index", 0)
+                    tool = tools.setdefault(
+                        slot_index, {"id": "", "name": "", "arguments": ""}
+                    )
+                    if call.get("id"):
+                        tool["id"] += call["id"]
+                    function = call.get("function") or {}
+                    if function.get("name"):
+                        tool["name"] += function["name"]
+                    if function.get("arguments"):
+                        tool["arguments"] += function["arguments"]
+
+                finish = choice.get("finish_reason")
+                if finish:
+                    stop_reason = _anthropic_stop_reason(
+                        finish, finish in ("tool_calls", "function_call")
+                    )
+
+        if text_open:
+            yield _sse("content_block_stop", {
+                "type": "content_block_stop", "index": text_index,
+            })
+        for offset, tool in enumerate(tools.values(), start=next_index):
+            yield _sse("content_block_start", {
+                "type": "content_block_start", "index": offset,
+                "content_block": {
+                    "type": "tool_use", "id": tool["id"] or f"toolu_{offset}",
+                    "name": tool["name"] or "tool", "input": {},
+                },
+            })
+            if tool["arguments"]:
+                yield _sse("content_block_delta", {
+                    "type": "content_block_delta", "index": offset,
+                    "delta": {
+                        "type": "input_json_delta",
+                        "partial_json": tool["arguments"],
+                    },
+                })
+            yield _sse("content_block_stop", {
+                "type": "content_block_stop", "index": offset,
+            })
+        if tools:
+            stop_reason = "tool_use"
+        yield _sse("message_delta", {
+            "type": "message_delta",
+            "delta": {"stop_reason": stop_reason, "stop_sequence": None},
+            "usage": {"output_tokens": output_tokens},
+        })
+        yield _sse("message_stop", {"type": "message_stop"})
 
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"

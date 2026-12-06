@@ -99,6 +99,72 @@ Create the config file:
 
 Model IDs and free-tier availability change. Confirm the exact model ID and terms in the provider dashboard. OpenRouter currently advertises 25+ free models and a free-tier allowance of 50 requests/day (20/minute); failed attempts can count toward the cap. Its `openrouter/free` router selects an eligible free model dynamically. NVIDIA currently lists serverless free endpoints for selected NIM models, and Google AI Studio offers a limited Gemini API free tier. These quotas are controlled by the upstream providers and can change.
 
+### Puter (Claude and other models)
+
+Puter exposes an OpenAI-compatible endpoint. Add your personal token from
+[puter.com/dashboard](https://puter.com/dashboard) to your private `.env`:
+
+```bash
+PUTER_AUTH_TOKEN="your-personal-puter-token"
+```
+
+Or run the interactive setup (the token is hidden while typing and stored in the
+private AFCC config with file permissions `0600`):
+
+```bash
+afcc setup puter
+```
+
+The built-in provider uses `https://api.puter.com/puterai/openai/v1` and accepts
+provider-qualified or bare custom model IDs. Example model IDs include
+`claude-sonnet-5-5`, `claude-opus-5-5`, `claude-haiku-5-5`,
+`claude-sonnet-4-6`, `claude-opus-4-5`, `claude-haiku-4-5`, and
+`claude-sonnet-4-5`. The Puter model catalog may change; use the exact ID shown
+by Puter. AFCC forwards OpenAI-compatible streaming and translates Anthropic
+tool calls/results for Claude Code.
+
+**Billing note:** Puter's Claude page describes a User-Pays model. A Puter token
+does not itself guarantee unlimited or permanently free inference; usage,
+allowances, and charges depend on the Puter account and its current terms.
+Check the account dashboard before running long coding-agent sessions.
+
+#### Native Puter.js adapter (recommended for Claude models)
+
+The OpenAI-compatible bridge cannot reproduce Anthropic-only signed thinking blocks and
+some beta features. For Claude Code sessions that need native Claude reasoning metadata,
+use the Puter.js SDK adapter instead:
+
+```bash
+afcc setup puter-native
+```
+
+This installs `@heyputer/puter.js` under `~/.local/share/afcc/puter`, configures the
+`puter-native` provider, and selects `claude-opus-5-5` as the default model. The adapter
+uses Puter's native `puter.ai.chat()` API with normalization, tool calling, thinking
+controls, signed reasoning-detail round trips, streaming text/tool events, and upstream
+usage/error reporting. It does not execute tools itself; Claude Code remains responsible
+for executing its own tools. Puter's model access, quota, and User-Pays billing still apply.
+
+Use `afcc setup puter` for the existing OpenAI-compatible endpoint, or
+`afcc setup puter-native` for the native SDK route.
+
+**Claude Code compatibility:** AFCC exposes the Anthropic Messages routes Claude Code expects,
+including token counting, non-streaming messages, SSE message events, tool calls/results,
+finish-reason translation, usage reporting, and the `anthropic-version` / `anthropic-beta`
+headers when forwarding to a native Anthropic-compatible provider. For OpenAI-compatible
+providers such as the Puter preset, AFCC translates text, supported image inputs, tool calls,
+and tool-argument JSON deltas. Anthropic-only features that have no OpenAI equivalent
+(such as signed thinking blocks, Anthropic prompt-cache controls, and server-side Anthropic
+tools/citations) cannot be faithfully synthesized by this bridge. Use a provider configured
+with `kind: "anthropic"` when those features are required. The upstream provider must also
+actually expose the requested model; listing a model ID in AFCC does not grant access.
+
+```json
+{
+  "default_model": "puter/claude-sonnet-5-5"
+}
+```
+
 ### NVIDIA NIM
 
 ```json

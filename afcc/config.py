@@ -23,6 +23,32 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "responses_api": True,
             "models": ["openrouter/free"],
         },
+        "puter": {
+            "kind": "openai",
+            "base_url": "https://api.puter.com/puterai/openai/v1",
+            "api_key_env": "PUTER_AUTH_TOKEN",
+            "models": [
+                "claude-sonnet-5-5",
+                "claude-opus-5-5",
+                "claude-haiku-5-5",
+                "claude-sonnet-4-6",
+                "claude-opus-4-5",
+                "claude-haiku-4-5",
+                "claude-sonnet-4-5",
+            ],
+        },
+        "puter-native": {
+            "kind": "puter_native",
+            "api_key_env": "PUTER_AUTH_TOKEN",
+            "models": [
+                "claude-opus-5-5",
+                "claude-sonnet-5-5",
+                "claude-haiku-5-5",
+                "claude-sonnet-4-6",
+                "claude-opus-4-5",
+                "claude-haiku-4-5",
+            ],
+        },
         "anthropic": {
             "kind": "anthropic",
             "base_url": "https://api.anthropic.com",
@@ -138,6 +164,6 @@ def public_config(cfg: dict[str, Any]) -> dict[str, Any]:
         env_names = provider.get("api_key_envs") or provider.get("api_key_env")
         if isinstance(env_names, str):
             env_names = [env_names]
-        provider["key_configured"] = bool(provider.get("api_key_optional") or any(os.getenv(name) for name in (env_names or [])))
+        provider["key_configured"] = bool(provider.get("api_key_optional") or provider.get("api_key") or any(os.getenv(name) for name in (env_names or [])))
         provider.pop("api_key", None)
     return result
