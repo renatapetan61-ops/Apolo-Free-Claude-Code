@@ -9,7 +9,10 @@ from dotenv import load_dotenv
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "default_model": "openrouter/openrouter/free",
-    "fallback_models": [],
+    "fallback_models": [
+        "openrouter/google/gemma-4-31b-it:free",
+        "openrouter/nvidia/nemotron-3-ultra-550b-a55b-20260604:free",
+    ],
     "request_timeout": 120,
     "max_retries": 1,
     "providers": {
