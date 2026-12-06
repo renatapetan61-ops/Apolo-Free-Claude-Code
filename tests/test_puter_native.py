@@ -70,6 +70,7 @@ def test_native_input_passes_thinking_and_tool_schema(monkeypatch):
         "tool_choice": {"type": "auto"},
     }, True)
     assert payload["token"] == "test-token"
+    assert payload["provider"] == "claude"
     assert payload["stream"] is True
     assert payload["source"]["thinking"]["budget_tokens"] == 4096
     assert payload["source"]["reasoning_effort"] == "high"
