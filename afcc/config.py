@@ -8,7 +8,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "default_model": "openrouter/free",
+    "default_model": "openrouter/openrouter/free",
     "fallback_models": [],
     "request_timeout": 120,
     "max_retries": 1,
