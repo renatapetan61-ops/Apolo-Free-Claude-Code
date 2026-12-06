@@ -4,6 +4,7 @@ from afcc.server import _should_fallback
 
 
 def test_provider_keys_rotate_round_robin(monkeypatch):
+    monkeypatch.setattr("afcc.providers._key_counters", {})
     monkeypatch.setenv("AFCC_ROTATE_TEST_KEY_1", "key-one")
     monkeypatch.setenv("AFCC_ROTATE_TEST_KEY_2", "key-two")
     route = Route(
