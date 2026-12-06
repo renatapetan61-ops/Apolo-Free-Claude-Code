@@ -249,7 +249,7 @@ def setup_puter_native():
     providers_cfg = cfg.setdefault("providers", {})
     provider = providers_cfg.setdefault("puter-native", {})
     existing_puter = providers_cfg.get("puter", {})
-    token = os.getenv("PUTER_AUTH_TOKEN", "").strip() or existing_puter.get("api_key", "")
+    token = (os.getenv("PUTER_AUTH_TOKEN", "").strip()\n             or provider.get("api_key", "")\n             or existing_puter.get("api_key", ""))
     token_from_env = bool(os.getenv("PUTER_AUTH_TOKEN", "").strip())
     if not token:
         token = typer.prompt(
