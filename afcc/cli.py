@@ -237,6 +237,62 @@ def setup_puter():
     typer.echo("A disponibilidade e a cobrança dos modelos dependem da conta Puter.")
 
 
+@setup_app.command("puter-native")
+def setup_puter_native():
+    """Install Puter.js and configure its native SDK adapter for Claude Code."""
+    npm = shutil.which("npm")
+    if not npm:
+        typer.echo("npm não foi encontrado. Instale Node.js/npm antes de configurar o Puter nativo.", err=True)
+        raise typer.Exit(127)
+
+    cfg = load_config()
+    providers_cfg = cfg.setdefault("providers", {})
+    provider = providers_cfg.setdefault("puter-native", {})
+    existing_puter = providers_cfg.get("puter", {})
+    token = os.getenv("PUTER_AUTH_TOKEN", "").strip() or existing_puter.get("api_key", "")
+    token_from_env = bool(os.getenv("PUTER_AUTH_TOKEN", "").strip())
+    if not token:
+        token = typer.prompt(
+            "Cole o token pessoal do Puter (https://puter.com/dashboard)",
+            hide_input=True,
+        ).strip()
+        if not token:
+            typer.echo("Nenhum token foi informado; configuração cancelada.", err=True)
+            raise typer.Exit(1)
+
+    sdk_home = Path("~/.local/share/afcc/puter").expanduser()
+    typer.echo("Instalando @heyputer/puter.js para o adaptador nativo...")
+    result = subprocess.run(
+        [npm, "install", "--prefix", str(sdk_home), "@heyputer/puter.js"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode:
+        typer.echo((result.stderr or result.stdout or "Falha ao instalar Puter.js")[-2000:], err=True)
+        raise typer.Exit(result.returncode)
+
+    provider.update({
+        "kind": "puter_native",
+        "api_key_env": "PUTER_AUTH_TOKEN",
+        "models": [
+            "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+            "claude-sonnet-4-6", "claude-opus-4-5", "claude-haiku-4-5",
+        ],
+    })
+    provider.pop("base_url", None)
+    if token_from_env:
+        provider.pop("api_key", None)
+    else:
+        provider["api_key"] = token
+    cfg["default_model"] = "puter-native/claude-opus-5-5"
+    save_config(cfg)
+    typer.echo("Puter.js instalado e adaptador nativo configurado.")
+    typer.echo(f"Modelo padrão: {cfg['default_model']}")
+    typer.echo("O token será lido de PUTER_AUTH_TOKEN ou do arquivo privado AFCC (0600).")
+    typer.echo("A disponibilidade e a cobrança continuam sujeitas à conta Puter/User-Pays.")
+
+
 @app.command()
 def serve(
     host: str = typer.Option(None, help="Bind address (default 127.0.0.1)"),
