@@ -8,6 +8,7 @@ import os
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from starlette.responses import Response
 
 from .config import load_config, public_config, save_config
 from .providers import (
@@ -67,6 +68,54 @@ async def _call_with_retry(handler, route, body, cfg):
                 raise
             await asyncio.sleep(min(0.5 * (2 ** attempt), 3))
     raise RuntimeError("Provider retry loop ended unexpectedly")
+
+
+@app.get("/", response_class=HTMLResponse)
+async def home():
+    """Friendly landing page for the local AFCC gateway."""
+    return HTMLResponse(
+        """<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Apolo Free Claude Code</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #10131b; color: #edf0f7; }
+    main { width: min(680px, calc(100% - 40px)); padding: 32px; box-sizing: border-box; border: 1px solid #303849; border-radius: 20px; background: #191f2b; }
+    h1 { margin-top: 0; font-size: 1.7rem; }
+    p { color: #b7c0d0; line-height: 1.6; }
+    .status { display: inline-flex; align-items: center; gap: 8px; color: #8ee0ae; font-weight: 650; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #45c879; }
+    nav { display: grid; gap: 10px; margin-top: 24px; }
+    a { display: block; padding: 13px 16px; border: 1px solid #3a465b; border-radius: 10px; color: #dce7ff; text-decoration: none; }
+    a:hover { background: #252f40; }
+    small { display: block; margin-top: 22px; color: #8995a8; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="status"><span class="dot"></span> Gateway ativo</div>
+    <h1>Apolo Free Claude Code</h1>
+    <p>O gateway local está em execução. Escolha um recurso:</p>
+    <nav>
+      <a href="/admin">Painel administrativo</a>
+      <a href="/health">Status e saúde do gateway (JSON)</a>
+      <a href="/v1/models">Modelos disponíveis (JSON)</a>
+      <a href="/docs">Documentação interativa da API</a>
+    </nav>
+    <small>AFCC 0.2.0 · Acesso local em 127.0.0.1</small>
+  </main>
+</body>
+</html>"""
+    )
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    """Return an empty favicon response instead of logging a noisy 404."""
+    return Response(status_code=204)
 
 
 @app.get("/health")
