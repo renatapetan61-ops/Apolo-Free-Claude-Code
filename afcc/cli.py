@@ -17,6 +17,8 @@ from .updater import list_updates as show_updates
 from .updater import update as self_update
 
 app = typer.Typer(help="Apolo Free Claude Code gateway and CLI launcher.")
+setup_app = typer.Typer(help="Interactive provider setup.")
+app.add_typer(setup_app, name="setup")
 
 
 @app.callback(invoke_without_command=True)
@@ -185,6 +187,52 @@ def _launch(binary: str, profile: str, args: list[str]):
                 gateway_process.kill()
 
 
+@setup_app.command("puter")
+def setup_puter():
+    """Configure the Puter OpenAI-compatible provider and store its token securely."""
+    cfg = load_config()
+    providers_cfg = cfg.setdefault("providers", {})
+    provider = providers_cfg.setdefault("puter", {})
+    provider.update({
+        "kind": "openai",
+        "base_url": "https://api.puter.com/puterai/openai/v1",
+        "api_key_env": "PUTER_AUTH_TOKEN",
+    })
+
+    token = os.getenv("PUTER_AUTH_TOKEN", "").strip()
+    if not token:
+        token = typer.prompt(
+            "Cole o token pessoal do Puter (https://puter.com/dashboard)",
+            hide_input=True,
+        ).strip()
+        if not token:
+            typer.echo("Nenhum token foi informado; configuração cancelada.", err=True)
+            raise typer.Exit(1)
+        # The config writer enforces mode 0600; environment variables remain preferred.
+        provider["api_key"] = token
+    else:
+        provider.pop("api_key", None)
+
+    model = typer.prompt(
+        "Modelo padrão do Puter",
+        default="claude-sonnet-5-5",
+    ).strip()
+    if not model:
+        typer.echo("O identificador do modelo não pode ficar vazio.", err=True)
+        raise typer.Exit(1)
+    provider.setdefault("models", [
+        "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5",
+        "claude-sonnet-4-6", "claude-opus-4-5", "claude-haiku-4-5",
+        "claude-sonnet-4-5",
+    ])
+    cfg["default_model"] = f"puter/{model}"
+    save_config(cfg)
+    typer.echo("Provedor Puter configurado.")
+    typer.echo(f"Modelo padrão: {cfg['default_model']}")
+    typer.echo("Token armazenado no arquivo privado de configuração (permissão 0600).")
+    typer.echo("A disponibilidade e a cobrança dos modelos dependem da conta Puter.")
+
+
 @app.command()
 def serve(
     host: str = typer.Option(None, help="Bind address (default 127.0.0.1)"),
@@ -267,7 +315,7 @@ def providers():
         env_names = provider.get("api_key_envs") or provider.get("api_key_env")
         if isinstance(env_names, str):
             env_names = [env_names]
-        ready = bool(provider.get("api_key_optional")) or any(os.getenv(key) for key in (env_names or []))
+        ready = bool(provider.get("api_key_optional") or provider.get("api_key")) or any(os.getenv(key) for key in (env_names or []))
         typer.echo(f"{name:16} kind={provider.get('kind','?'):10} key={'set' if ready else 'missing'}")
 
 
