@@ -1,14 +1,176 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
+import sys
+import time
+from pathlib import Path
 
+import httpx
 import typer
 
-from .config import load_config
+from .config import load_config, save_config
+from .updater import list_updates as show_updates
+from .updater import update as self_update
 
 app = typer.Typer(help="Apolo Free Claude Code gateway and CLI launcher.")
+
+
+@app.callback(invoke_without_command=True)
+def root(
+    ctx: typer.Context,
+    update: bool = typer.Option(False, "--update", help="Fetch and install the latest official AFCC release."),
+    list_updates: bool = typer.Option(False, "--list-updates", help="List commits available from the official repository."),
+):
+    if update and list_updates:
+        raise typer.BadParameter("Use --update or --list-updates, not both.")
+    if update:
+        try:
+            self_update()
+        except (RuntimeError, subprocess.CalledProcessError) as exc:
+            typer.echo(f"AFCC update failed: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        raise typer.Exit()
+    if list_updates:
+        try:
+            show_updates()
+        except (RuntimeError, subprocess.CalledProcessError) as exc:
+            typer.echo(f"Could not check updates: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        raise typer.Exit()
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
+
+
+def _gateway_url() -> str:
+    host = os.getenv("AFCC_HOST", "127.0.0.1")
+    port = int(os.getenv("AFCC_PORT", "8082"))
+    # Keep clients loopback-only unless the user explicitly configured another host.
+    return f"http://{host}:{port}"
+
+
+def _ensure_gateway() -> subprocess.Popen | None:
+    base = _gateway_url()
+    try:
+        if httpx.get(f"{base}/health", timeout=0.7).is_success:
+            return None
+    except httpx.HTTPError:
+        pass
+
+    host = os.getenv("AFCC_HOST", "127.0.0.1")
+    port = int(os.getenv("AFCC_PORT", "8082"))
+    process = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "afcc.server:app", "--host", host, "--port", str(port)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    for _ in range(24):
+        if process.poll() is not None:
+            raise RuntimeError("AFCC gateway failed to start. Run 'afcc serve' to inspect startup errors.")
+        try:
+            if httpx.get(f"{base}/health", timeout=0.5).is_success:
+                typer.echo(f"AFCC gateway started automatically at {base}")
+                return process
+        except httpx.HTTPError:
+            time.sleep(0.25)
+    process.terminate()
+    raise RuntimeError(f"AFCC gateway did not become ready at {base}")
+
+
+def _write_codex_config(base: str, model: str, token: str) -> Path:
+    home = Path.home() / ".config" / "afcc" / "clients" / "codex"
+    home.mkdir(parents=True, exist_ok=True)
+    config = (
+        'model_provider = "afcc"\n'
+        f'model = "{model}"\n'
+        'approval_policy = "on-request"\n'
+        'sandbox_mode = "workspace-write"\n\n'
+        '[model_providers.afcc]\n'
+        'name = "AFCC local gateway"\n'
+        f'base_url = "{base}/v1"\n'
+        'env_key = "OPENAI_API_KEY"\n'
+        'wire_api = "responses"\n'
+    )
+    (home / "config.toml").write_text(config, encoding="utf-8")
+    return home
+
+
+def _write_opencode_config(base: str, model: str, token: str) -> Path:
+    home = Path.home() / ".config" / "afcc" / "clients" / "opencode"
+    home.mkdir(parents=True, exist_ok=True)
+    # XDG_CONFIG_HOME isolates this profile without editing the user's normal OpenCode config.
+    model_id = "default"
+    config = {
+        "$schema": "https://opencode.ai/config.json",
+        "model": f"afcc/{model_id}",
+        "providers": {
+            "afcc": {
+                "name": "AFCC local gateway",
+                "env": ["AFCC_LOCAL_API_KEY"],
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {"baseURL": f"{base}/v1"},
+                "models": {model_id: {"name": "AFCC default model", "modelID": model}},
+            }
+        },
+    }
+    path = home / "opencode.json"
+    path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def _launch(binary: str, profile: str, args: list[str]):
+    executable = shutil.which(binary)
+    if not executable:
+        typer.echo(f"'{binary}' was not found on PATH. Install it from its official source first.", err=True)
+        raise typer.Exit(127)
+
+    base = _gateway_url()
+    cfg = load_config()
+    token = os.getenv("AFCC_PROXY_TOKEN", "") or "afcc-local"
+    model = cfg.get("default_model", "openrouter/openrouter/free")
+    gateway_process = _ensure_gateway()
+    env = os.environ.copy()
+
+    if profile == "claude":
+        env["ANTHROPIC_BASE_URL"] = base
+        env["ANTHROPIC_API_KEY"] = token
+        env["ANTHROPIC_MODEL"] = model
+        env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
+        env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
+        env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model
+        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+        env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+    elif profile == "codex":
+        codex_home = _write_codex_config(base, model, token)
+        env["CODEX_HOME"] = str(codex_home)
+        env["OPENAI_API_KEY"] = token
+    elif profile == "opencode":
+        opencode_config = _write_opencode_config(base, model, token)
+        env["XDG_CONFIG_HOME"] = str(opencode_config.parent.parent)
+        env["AFCC_LOCAL_API_KEY"] = token
+        env["OPENAI_API_KEY"] = token
+    else:
+        env["OPENAI_BASE_URL"] = f"{base}/v1"
+        env["OPENAI_API_BASE"] = f"{base}/v1"
+        env["OPENAI_API_KEY"] = token
+        if profile == "anthropic":
+            env["ANTHROPIC_BASE_URL"] = base
+            env["ANTHROPIC_API_KEY"] = token
+
+    typer.echo(f"Launching {binary} through AFCC at {base} (model={model})")
+    try:
+        raise typer.Exit(subprocess.call([executable, *args], env=env))
+    finally:
+        if gateway_process is not None and gateway_process.poll() is None:
+            gateway_process.terminate()
+            try:
+                gateway_process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                gateway_process.kill()
 
 
 @app.command()
@@ -23,67 +185,36 @@ def serve(
                 port=port or int(os.getenv("AFCC_PORT", "8082")), reload=False)
 
 
-def _launch(binary: str, profile: str, args: list[str]):
-    executable = shutil.which(binary)
-    if not executable:
-        typer.echo(f"'{binary}' was not found on PATH. Install it from its official source first.", err=True)
-        raise typer.Exit(127)
-    host = os.getenv("AFCC_HOST", "127.0.0.1")
-    port = os.getenv("AFCC_PORT", "8082")
-    base = f"http://{host}:{port}"
-    cfg = load_config()
-    token = os.getenv("AFCC_PROXY_TOKEN", "")
-    model = cfg.get("default_model", "openrouter/openrouter/free")
-    env = os.environ.copy()
-    if profile == "claude":
-        env["ANTHROPIC_BASE_URL"] = base
-        env["ANTHROPIC_API_KEY"] = token or env.get("ANTHROPIC_API_KEY", "afcc-local")
-        env["ANTHROPIC_MODEL"] = model
-        env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
-        env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
-        env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model
-        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
-    else:
-        env["OPENAI_BASE_URL"] = f"{base}/v1"
-        env["OPENAI_API_BASE"] = f"{base}/v1"
-        env["OPENAI_API_KEY"] = token or "afcc-local"
-    if profile == "anthropic":
-        env["ANTHROPIC_BASE_URL"] = base
-        env["ANTHROPIC_API_KEY"] = token or env.get("ANTHROPIC_API_KEY", "afcc-local")
-    typer.echo(f"Launching {binary} via AFCC at {base} (model={model})")
-    raise typer.Exit(subprocess.call([executable, *args], env=env))
-
-
 @app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def claude(ctx: typer.Context):
-    """Launch the unmodified Claude Code CLI using the AFCC Anthropic-compatible endpoint."""
+    """Launch Claude Code using AFCC; it uses provider credentials configured in AFCC."""
     _launch("claude", "claude", list(ctx.args))
-
-
 
 
 @app.command("claude-native", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def claude_native(ctx: typer.Context):
-    """Launch official Claude Code directly, without routing through the AFCC proxy."""
+    """Launch Claude Code with Anthropic's native sign-in/API authentication."""
     executable = shutil.which("claude")
     if not executable:
         typer.echo("'claude' was not found on PATH. Install Claude Code from Anthropic first.", err=True)
         raise typer.Exit(127)
     env = os.environ.copy()
     env.pop("ANTHROPIC_BASE_URL", None)
-    typer.echo("Launching official Claude Code directly. Sign in with your own Anthropic account.")
+    env.pop("ANTHROPIC_API_KEY", None)
+    typer.echo("Launching official Claude Code. Anthropic authentication is required for this native mode.")
     raise typer.Exit(subprocess.call([executable, *ctx.args], env=env))
+
 
 @app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def codex(ctx: typer.Context):
-    """Launch Codex with the AFCC OpenAI-compatible endpoint."""
-    _launch("codex", "openai", list(ctx.args))
+    """Launch Codex with an isolated AFCC Responses API profile."""
+    _launch("codex", "codex", list(ctx.args))
 
 
 @app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def opencode(ctx: typer.Context):
-    """Launch OpenCode with the AFCC OpenAI-compatible endpoint."""
-    _launch("opencode", "openai", list(ctx.args))
+    """Launch OpenCode with an isolated AFCC OpenAI-compatible profile."""
+    _launch("opencode", "opencode", list(ctx.args))
 
 
 @app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
@@ -100,11 +231,7 @@ def aider(ctx: typer.Context):
 
 @app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def cline(ctx: typer.Context):
-    """Launch a Cline CLI executable if installed; otherwise print configuration guidance."""
-    executable = shutil.which("cline")
-    if not executable:
-        typer.echo("Cline CLI not found. Configure its provider base URL as http://127.0.0.1:8082/v1", err=True)
-        raise typer.Exit(127)
+    """Launch a Cline CLI executable if installed."""
     _launch("cline", "openai", list(ctx.args))
 
 
@@ -114,7 +241,7 @@ def run(
     binary: str = typer.Argument(..., help="Installed CLI executable to launch"),
     protocol: str = typer.Option("openai", help="API protocol: openai or anthropic"),
 ):
-    """Launch any installed coding CLI that accepts an OpenAI- or Anthropic-compatible endpoint."""
+    """Launch any installed coding CLI that accepts a compatible endpoint."""
     if protocol not in ("openai", "anthropic"):
         raise typer.BadParameter("protocol must be 'openai' or 'anthropic'")
     _launch(binary, protocol, list(ctx.args))
@@ -125,6 +252,48 @@ def providers():
     """List configured providers without revealing API keys."""
     cfg = load_config()
     for name, provider in cfg.get("providers", {}).items():
-        env_name = provider.get("api_key_env")
-        ready = bool(env_name and os.getenv(env_name))
+        env_names = provider.get("api_key_envs") or provider.get("api_key_env")
+        if isinstance(env_names, str):
+            env_names = [env_names]
+        ready = bool(provider.get("api_key_optional")) or any(os.getenv(key) for key in (env_names or []))
         typer.echo(f"{name:16} kind={provider.get('kind','?'):10} key={'set' if ready else 'missing'}")
+
+
+@app.command("models")
+def models(discover: bool = typer.Option(False, "--discover", help="Discover model IDs from configured provider endpoints and save them.")):
+    """List configured models, optionally discovering them from provider APIs."""
+    cfg = load_config()
+    changed = False
+    if discover:
+        for name, provider in cfg.get("providers", {}).items():
+            env_names = provider.get("api_key_envs") or provider.get("api_key_env")
+            if isinstance(env_names, str):
+                env_names = [env_names]
+            key = next((os.getenv(item) for item in (env_names or []) if os.getenv(item)), "")
+            if not key and not provider.get("api_key_optional"):
+                continue
+            base = provider.get("base_url", "").rstrip("/")
+            if not base:
+                continue
+            headers = (
+                {"x-api-key": key, "anthropic-version": provider.get("anthropic_version", "2023-06-01")}
+                if provider.get("kind") == "anthropic"
+                else {"Authorization": f"Bearer {key or 'afcc-local'}"}
+            )
+            endpoint = f"{base}/v1/models" if provider.get("kind") == "anthropic" else f"{base}/models"
+            try:
+                response = httpx.get(endpoint, headers=headers, timeout=12)
+                response.raise_for_status()
+                found = [item.get("id") for item in response.json().get("data", []) if item.get("id")]
+                if found:
+                    provider["models"] = found
+                    changed = True
+                    typer.echo(f"{name}: discovered {len(found)} model(s)")
+            except (httpx.HTTPError, ValueError, KeyError) as exc:
+                typer.echo(f"{name}: discovery skipped ({exc})", err=True)
+    if changed:
+        save_config(cfg)
+        typer.echo("Discovered model IDs saved to AFCC config.")
+    for name, provider in cfg.get("providers", {}).items():
+        for model in provider.get("models", []):
+            typer.echo(f"{name}/{model}")

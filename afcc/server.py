@@ -20,7 +20,7 @@ from .providers import (
 )
 from .router import Route, candidate_models, resolve_route
 
-app = FastAPI(title="Apolo Free Claude Code", version="0.1.0")
+app = FastAPI(title="Apolo Free Claude Code", version="0.2.0")
 
 
 def _authorized(authorization: str | None, x_api_key: str | None) -> bool:
@@ -36,6 +36,13 @@ def _authorized(authorization: str | None, x_api_key: str | None) -> bool:
 def _auth_or_401(authorization: str | None, x_api_key: str | None) -> None:
     if not _authorized(authorization, x_api_key):
         raise HTTPException(401, "Invalid AFCC proxy token")
+
+
+def _should_fallback(exc: Exception) -> bool:
+    """Retry another configured route only for provider/transport failures."""
+    if isinstance(exc, ProviderError):
+        return exc.status_code in (401, 403, 404, 408, 409, 413, 422, 429) or exc.status_code >= 500
+    return isinstance(exc, (httpx.HTTPError, OSError))
 
 
 def _estimate_tokens(value: object) -> int:
@@ -113,6 +120,9 @@ async def messages(request: Request, authorization: str | None = Header(default=
                     return
                 except (ProviderError, ValueError, OSError, httpx.HTTPError) as exc:
                     errors.append(f"{candidate}: {exc}")
+                    if not _should_fallback(exc):
+                        yield "event: error\ndata: " + json.dumps({"type":"error","error":{"type":"invalid_request_error","message":str(exc)}}) + "\n\n"
+                        return
                     if started:
                         yield "event: error\ndata: " + json.dumps({"type":"error","error":{"type":"upstream_error","message":str(exc)}}) + "\n\n"
                         return
@@ -126,6 +136,8 @@ async def messages(request: Request, authorization: str | None = Header(default=
             return await _call_with_retry(request_openai, route, body, cfg)
         except (ProviderError, ValueError, httpx.HTTPError) as exc:
             errors.append(f"{candidate}: {exc}")
+            if not _should_fallback(exc):
+                raise HTTPException(400, str(exc)) from exc
     raise HTTPException(502, "All AFCC model routes failed: " + " | ".join(errors))
 
 
@@ -165,6 +177,8 @@ async def chat_completions(request: Request, authorization: str | None = Header(
             return JSONResponse(response.json())
         except (ProviderError, ValueError, httpx.HTTPError) as exc:
             errors.append(f"{candidate}: {exc}")
+            if not _should_fallback(exc):
+                raise HTTPException(400, str(exc)) from exc
     raise HTTPException(502, "All AFCC model routes failed: " + " | ".join(errors))
 
 
@@ -209,7 +223,49 @@ async def responses(request: Request, authorization: str | None = Header(default
     body = await request.json()
     cfg = load_config()
     errors: list[str] = []
-    for candidate in candidate_models(body.get("model"), cfg):
+    candidates = candidate_models(body.get("model"), cfg)
+    if body.get("stream"):
+        async def relay_responses():
+            failures: list[str] = []
+            for candidate in candidates:
+                started = False
+                try:
+                    route = resolve_route(candidate, cfg)
+                    if route.provider.get("kind") != "openai" or not route.provider.get("responses_api"):
+                        raise ProviderError(
+                            f"{route.provider_name} is not configured for the OpenAI Responses API", 400
+                        )
+                    key = _api_key(route)
+                    base = route.provider.get("base_url", "").rstrip("/")
+                    payload = dict(body)
+                    payload["model"] = route.model
+                    headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
+                    async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client, client.stream(
+                        "POST", f"{base}/responses", headers=headers, json=payload
+                    ) as upstream:
+                        if upstream.is_error:
+                            detail = (await upstream.aread()).decode("utf-8", "replace")
+                            raise ProviderError(
+                                f"{route.provider_name}: {upstream.status_code} {detail[:600]}",
+                                upstream.status_code,
+                            )
+                        async for chunk in upstream.aiter_bytes():
+                            started = True
+                            yield chunk
+                    return
+                except (ProviderError, ValueError, httpx.HTTPError) as exc:
+                    failures.append(f"{candidate}: {exc}")
+                    if started or not _should_fallback(exc):
+                        yield "event: error\ndata: " + json.dumps(
+                            {"error": {"type": "upstream_error", "message": str(exc)}}
+                        ) + "\n\n"
+                        return
+            yield "event: error\ndata: " + json.dumps(
+                {"error": {"type": "upstream_error", "message": "All routes failed: " + " | ".join(failures)}}
+            ) + "\n\n"
+        return StreamingResponse(relay_responses(), media_type="text/event-stream")
+
+    for candidate in candidates:
         try:
             route = resolve_route(candidate, cfg)
             if route.provider.get("kind") != "openai" or not route.provider.get("responses_api"):
@@ -219,21 +275,15 @@ async def responses(request: Request, authorization: str | None = Header(default
             payload = dict(body)
             payload["model"] = route.model
             headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
-            if body.get("stream"):
-                async def relay(base=base, headers=headers, payload=payload):
-                    async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client, client.stream(
-                        "POST", f"{base}/responses", headers=headers, json=payload
-                    ) as upstream:
-                            async for chunk in upstream.aiter_bytes():
-                                yield chunk
-                return StreamingResponse(relay(), media_type="text/event-stream")
             async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client:
                 upstream = await client.post(f"{base}/responses", headers=headers, json=payload)
             if upstream.is_error:
                 raise ProviderError(f"{route.provider_name}: {upstream.status_code} {upstream.text[:600]}", upstream.status_code)
             return JSONResponse(upstream.json())
-        except (ProviderError, ValueError) as exc:
+        except (ProviderError, ValueError, httpx.HTTPError) as exc:
             errors.append(f"{candidate}: {exc}")
+            if not _should_fallback(exc):
+                raise HTTPException(400, str(exc)) from exc
     raise HTTPException(502, "Responses API routes failed: " + " | ".join(errors))
 
 

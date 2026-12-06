@@ -135,7 +135,9 @@ def public_config(cfg: dict[str, Any]) -> dict[str, Any]:
     """Return safe config metadata; never expose secret values."""
     result = json.loads(json.dumps(cfg))
     for provider in result.get("providers", {}).values():
-        env_name = provider.get("api_key_env")
-        provider["key_configured"] = bool(env_name and os.getenv(env_name))
+        env_names = provider.get("api_key_envs") or provider.get("api_key_env")
+        if isinstance(env_names, str):
+            env_names = [env_names]
+        provider["key_configured"] = bool(provider.get("api_key_optional") or any(os.getenv(name) for name in (env_names or [])))
         provider.pop("api_key", None)
     return result

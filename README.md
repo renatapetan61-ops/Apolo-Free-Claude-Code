@@ -1,5 +1,7 @@
 # Apolo Free Claude Code (AFCC)
 
+**Current development release: 0.2.0**
+
 An independent, local-first AI coding gateway and CLI launcher. AFCC provides an Anthropic Messages-compatible proxy, OpenAI-compatible routing, multiple providers, ordered fallbacks, model aliases, and launch profiles for coding CLIs.
 
 > **Important:** AFCC does not unlock paid Anthropic models or create free Claude inference. Real Claude models require credentials and billing/entitlements from Anthropic or an officially supported cloud provider. Free inference comes only from providers that explicitly publish free quotas. AFCC never collects Claude.ai OAuth/session cookies, impersonates users, bypasses provider billing, or shares subscription credentials.
@@ -27,12 +29,23 @@ Actual Claude model inference is available only when the account/provider creden
 
 Requires Python 3.11+.
 
+### One-line installer (Ubuntu/Debian, including Linux inside Termux)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/renatapetan61-ops/Apolo-Free-Claude-Code/main/install.sh | bash
+```
+
+The installer clones the official repository, chooses the Ubuntu/Debian **Linux** Python interpreter, creates `.venv-linux`, and installs AFCC. In Termux, run this command **inside Ubuntu/Debian Proot**, not in the Termux host shell.
+
+Manual installation:
+
 ```bash
 git clone https://github.com/renatapetan61-ops/Apolo-Free-Claude-Code.git
 cd Apolo-Free-Claude-Code
-python -m venv .venv
-. .venv/bin/activate
-pip install -e .
+/usr/bin/python3 -m venv .venv-linux
+. .venv-linux/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e .
 cp .env.example .env
 afcc serve
 ```
@@ -180,3 +193,131 @@ pytest -q
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
+## AFCC 0.2.0
+
+### Automatic CLI gateway and authentication behavior
+
+`afcc claude`, `afcc codex`, and `afcc opencode` start the local gateway automatically if it is not already running. They inject an AFCC endpoint and a local gateway token into the child process. Codex and OpenCode receive isolated AFCC client configurations under `~/.config/afcc/clients/`; the user's existing CLI configuration is not overwritten.
+
+- `afcc claude`: uses the local AFCC Anthropic-compatible endpoint. It does not use Claude.ai OAuth. The provider selected by AFCC still needs a valid provider credential.
+- `afcc codex`: uses the AFCC OpenAI Responses API profile. The selected upstream provider must have `responses_api: true`.
+- `afcc opencode`: uses an isolated OpenAI-compatible AFCC profile.
+- `afcc claude-native`: intentionally launches the official Claude Code without AFCC. Anthropic's own login/API authentication is required in this mode.
+
+AFCC cannot bypass a provider's login, API key, subscription, billing, quota, or entitlement requirements. A local placeholder token authenticates only to the local AFCC gateway; it is **not** an upstream provider API key and does not grant free inference.
+
+### Update commands
+
+Run these from the installed AFCC virtual environment:
+
+```bash
+afcc --list-updates
+afcc --update
+```
+
+`--list-updates` fetches the official repository's `main` branch and prints the available commits. `--update` performs a fast-forward-only update from the official `main` branch and reinstalls the package using the active Python interpreter. Self-update is available for a Git checkout installed from the official repository; it refuses a different Git remote or a non-`main` branch.
+
+### Provider key rotation
+
+A provider can have one key or several. Use `api_key_env` for a single key, or `api_key_envs` for a list of environment-variable names. AFCC rotates through the non-empty keys round-robin for outgoing provider requests. Example:
+
+```json
+{
+  "providers": {
+    "openrouter": {
+      "kind": "openai",
+      "base_url": "https://openrouter.ai/api/v1",
+      "api_key_envs": ["OPENROUTER_API_KEY_1", "OPENROUTER_API_KEY_2"],
+      "models": ["openrouter/free"]
+    }
+  }
+}
+```
+
+Set both secrets in your private shell environment or `.env`. Never place real keys in the JSON config or commit them.
+
+### Intelligent fallback
+
+AFCC keeps the requested/default model first, then tries the configured `fallback_models` in order. It now distinguishes upstream availability/authentication/model errors from invalid client requests: transient failures, quota/rate limits, missing upstream credentials, and unavailable models can move to the next route; malformed client requests are returned instead of being retried against every provider. Streaming fallback stops after response bytes have been sent, because changing providers mid-stream would corrupt the response.
+
+### Automatic model discovery
+
+```bash
+afcc models
+afcc models --discover
+```
+
+The discovery command queries configured provider `/models` endpoints for which credentials are available, saves discovered model IDs into the private AFCC config, and lists the result. The local admin API also exposes `GET /admin/api/providers/models?provider=PROVIDER_ID`.
+
+## Troubleshooting: Termux, Ubuntu Proot, Android ARM64
+
+The most important rule is to use the Ubuntu/Debian **glibc Linux Python**, not the Python executable from the Termux host.
+
+### Symptom: pip cannot find pydantic-core or watchfiles
+
+If diagnostics show values like:
+
+```text
+sys.platform: android
+android-24-arm64_v8a
+cp314-cp314-android_24_arm64_v8a
+```
+
+then the active interpreter is the Android/Termux Python. PyPI's ordinary `manylinux` wheels are built for glibc Linux and do not match Android wheel tags. A command such as `pip install --only-binary=:all:` therefore cannot find a compatible wheel. It may show an old placeholder version such as `pydantic-core 0.0.1`; do not install that placeholder as a substitute for the real Pydantic Rust extension.
+
+### Symptom: Rust build fails with missing Android libraries
+
+Errors such as:
+
+```text
+/usr/bin/ld: cannot find -llog
+/usr/bin/ld: cannot find -lunwind
+```
+
+mean the build is mixing the Android Rust/Clang toolchain with the Debian/Ubuntu linker. Repeatedly retrying the build does not fix that mismatch.
+
+### Recommended fix: create a Linux virtual environment
+
+Inside Ubuntu/Debian Proot, verify the interpreter:
+
+```bash
+/usr/bin/python3 -c "import sys,platform; print(sys.version); print(sys.platform); print(platform.machine())"
+```
+
+Expected: Python 3.11 or newer, `linux`, and `aarch64` on an ARM64 phone. Then install using:
+
+```bash
+cd ~/Apolo-Free-Claude-Code
+/usr/bin/python3 -m venv .venv-linux
+source .venv-linux/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e .
+```
+
+If venv creation reports that `ensurepip` or `venv` is unavailable, install the Ubuntu/Debian package:
+
+```bash
+apt-get update
+apt-get install -y python3-venv
+```
+
+Do not activate the Android Python environment `.venv` after creating `.venv-linux`. Check the selected interpreter with:
+
+```bash
+which python
+python -c "import sys,platform; print(sys.executable); print(sys.platform); print(platform.machine())"
+python -m pip debug --verbose | head -45
+```
+
+### Verify the installation
+
+```bash
+afcc --help
+python -c "import pydantic,fastapi,uvicorn,httpx; print('AFCC dependencies OK')"
+afcc providers
+afcc models
+```
+
+The local gateway defaults to `127.0.0.1:8082`. Start it manually with `afcc serve`, or let `afcc claude`, `afcc codex`, or `afcc opencode` start it on demand.
