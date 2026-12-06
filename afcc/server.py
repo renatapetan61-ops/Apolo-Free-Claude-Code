@@ -9,7 +9,8 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from .config import load_config, public_config, save_config
-from .providers import (ProviderError, request_anthropic, request_openai,\n                        stream_anthropic, stream_openai_as_anthropic)
+from .providers import (ProviderError, request_anthropic, request_openai,
+                        stream_anthropic, stream_openai_as_anthropic)
 from .router import candidate_models, resolve_route
 
 app = FastAPI(title="Apolo Free Claude Code", version="0.1.0")
