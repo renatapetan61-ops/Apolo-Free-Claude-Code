@@ -75,17 +75,17 @@ async def messages(request: Request, authorization: str | None = Header(default=
     if body.get("stream"):
         async def stream_with_fallback():
             for candidate in candidates:
+                started = False
                 try:
                     route = resolve_route(candidate, cfg)
                     stream = (stream_anthropic(route, body, timeout)
                               if route.provider.get("kind") == "anthropic"
                               else stream_openai_as_anthropic(route, body, timeout))
-                    started = False
                     async for chunk in stream:
                         started = True
                         yield chunk
                     return
-                except (ProviderError, ValueError) as exc:
+                except (ProviderError, ValueError, OSError) as exc:
                     errors.append(f"{candidate}: {exc}")
                     if started:
                         yield "event: error\\ndata: " + json.dumps({"type":"error","error":{"type":"upstream_error","message":str(exc)}}) + "\\n\\n"
