@@ -59,6 +59,20 @@ def claude(ctx: typer.Context):
     _launch("claude", "claude", list(ctx.args))
 
 
+
+
+@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def claude_native(ctx: typer.Context):
+    """Launch official Claude Code directly, without routing through the AFCC proxy."""
+    executable = shutil.which("claude")
+    if not executable:
+        typer.echo("'claude' was not found on PATH. Install Claude Code from Anthropic first.", err=True)
+        raise typer.Exit(127)
+    env = os.environ.copy()
+    env.pop("ANTHROPIC_BASE_URL", None)
+    typer.echo("Launching official Claude Code directly. Sign in with your own Anthropic account.")
+    raise typer.Exit(subprocess.call([executable, *ctx.args], env=env))
+
 @app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def codex(ctx: typer.Context):
     """Launch Codex with the AFCC OpenAI-compatible endpoint."""
