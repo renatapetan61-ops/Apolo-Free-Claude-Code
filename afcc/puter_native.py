@@ -44,9 +44,31 @@ def _worker_command() -> list[str]:
 
 
 def _input(route: Route, body: dict[str, Any], stream: bool) -> dict[str, Any]:
+    payload = _openai_payload(body, route.model, stream)
+    # Puter documents reasoning_details as opaque, signed artifacts that must be
+    # replayed verbatim on the next assistant turn for Claude extended thinking.
+    assistant_details = []
+    for message in body.get("messages", []):
+        if message.get("role") != "assistant":
+            continue
+        blocks = message.get("content")
+        assistant_details.append([
+            block for block in blocks
+            if isinstance(block, dict)
+            and block.get("type") in ("thinking", "redacted_thinking")
+        ] if isinstance(blocks, list) else [])
+    detail_index = 0
+    for message in payload.get("messages", []):
+        if message.get("role") != "assistant":
+            continue
+        details = assistant_details[detail_index] if detail_index < len(assistant_details) else []
+        detail_index += 1
+        if details:
+            message["reasoning_details"] = details
+
     return {
         "token": _api_key(route),
-        "payload": _openai_payload(body, route.model, stream),
+        "payload": payload,
         "source": {
             "thinking": body.get("thinking"),
             "reasoning_effort": body.get("reasoning_effort"),
