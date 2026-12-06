@@ -9,7 +9,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from .config import load_config, public_config, save_config
-from .providers import ProviderError, request_anthropic, request_openai, stream_openai_as_anthropic
+from .providers import (ProviderError, request_anthropic, request_openai,\n                        stream_anthropic, stream_openai_as_anthropic)
 from .router import candidate_models, resolve_route
 
 app = FastAPI(title="Apolo Free Claude Code", version="0.1.0")
@@ -48,7 +48,8 @@ async def models(authorization: str | None = Header(default=None), x_api_key: st
     cfg = load_config()
     ids: set[str] = set()
     for provider_name, provider in cfg.get("providers", {}).items():
-        ids.update(f"{provider_name}/{m}" for m in provider.get("models", []))
+        for model_id in provider.get("models", []):
+            ids.add(model_id if "/" in model_id else f"{provider_name}/{model_id}")
     ids.update(cfg.get("aliases", {}).keys())
     ids.update(cfg.get("fallback_models", []))
     if cfg.get("default_model"):
@@ -70,19 +71,33 @@ async def messages(request: Request, authorization: str | None = Header(default=
     cfg = load_config()
     errors: list[str] = []
     timeout = float(cfg.get("request_timeout", 120))
-    for candidate in candidate_models(body.get("model"), cfg):
+    candidates = candidate_models(body.get("model"), cfg)
+    if body.get("stream"):
+        async def stream_with_fallback():
+            for candidate in candidates:
+                try:
+                    route = resolve_route(candidate, cfg)
+                    stream = (stream_anthropic(route, body, timeout)
+                              if route.provider.get("kind") == "anthropic"
+                              else stream_openai_as_anthropic(route, body, timeout))
+                    started = False
+                    async for chunk in stream:
+                        started = True
+                        yield chunk
+                    return
+                except (ProviderError, ValueError) as exc:
+                    errors.append(f"{candidate}: {exc}")
+                    if started:
+                        yield "event: error\\ndata: " + json.dumps({"type":"error","error":{"type":"upstream_error","message":str(exc)}}) + "\\n\\n"
+                        return
+            yield "event: error\\ndata: " + json.dumps({"type":"error","error":{"type":"upstream_error","message":"All routes failed: " + " | ".join(errors)}}) + "\\n\\n"
+        return StreamingResponse(stream_with_fallback(), media_type="text/event-stream")
+    for candidate in candidates:
         try:
             route = resolve_route(candidate, cfg)
             if route.provider.get("kind") == "anthropic":
-                if body.get("stream"):
-                    # Native Anthropic streaming is forwarded without protocol translation.
-                    raise HTTPException(501, "Native Anthropic streaming is not implemented in this initial release; set stream=false or use an OpenAI-compatible provider.")
                 return await request_anthropic(route, body, timeout)
-            if body.get("stream"):
-                return StreamingResponse(stream_openai_as_anthropic(route, body, timeout), media_type="text/event-stream")
             return await request_openai(route, body, timeout)
-        except HTTPException:
-            raise
         except (ProviderError, ValueError) as exc:
             errors.append(f"{candidate}: {exc}")
     raise HTTPException(502, "All AFCC model routes failed: " + " | ".join(errors))
