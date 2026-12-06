@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-
 import pytest
 import typer
 
@@ -13,7 +11,7 @@ def test_claude_launcher_uses_gateway_bearer_token(monkeypatch):
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "inherited-anthropic-key")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "inherited-oauth-token")
-    monkeypatch.setenv("CLAUPE_CODE_OAUTH_REFRESH_TOKEN", "inherited-refresh-token")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "inherited-refresh-token")
     monkeypatch.setenv("AFCC_PROXY_TOKEN", "local-gateway-secret")
     monkeypatch.setattr(cli.shutil, "which", lambda binary: "/usr/bin/claude")
     monkeypatch.setattr(cli, "_ensure_gateway", lambda: None)
