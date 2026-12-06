@@ -268,7 +268,6 @@ async def request_openai(route: Route, body: dict[str, Any], timeout: float) -> 
             elif isinstance(part, dict) and part.get("type") == "image":
                 url = (part.get("image_url") or {}).get("url", "")
                 if url.startswith("data:") and "," in url:
-                    import base64
                     header, encoded = url.split(",", 1)
                     blocks.append({"type": "image", "source": {
                         "type": "base64", "media_type": header[5:].split(";", 1)[0],
