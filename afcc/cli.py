@@ -107,6 +107,18 @@ def cline(ctx: typer.Context):
     _launch("cline", "openai", list(ctx.args))
 
 
+@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def run(
+    ctx: typer.Context,
+    binary: str = typer.Argument(..., help="Installed CLI executable to launch"),
+    protocol: str = typer.Option("openai", help="API protocol: openai or anthropic"),
+):
+    """Launch any installed coding CLI that accepts an OpenAI- or Anthropic-compatible endpoint."""
+    if protocol not in ("openai", "anthropic"):
+        raise typer.BadParameter("protocol must be 'openai' or 'anthropic'")
+    _launch(binary, protocol, list(ctx.args))
+
+
 @app.command()
 def providers():
     """List configured providers without revealing API keys."""
