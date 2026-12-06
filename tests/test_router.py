@@ -27,3 +27,32 @@ def test_openrouter_free_router_keeps_upstream_namespace():
     route = resolve_route("openrouter/openrouter/free", cfg)
     assert route.provider_name == "openrouter"
     assert route.model == "openrouter/free"
+
+
+
+def test_bare_claude_model_uses_provider_from_default_model():
+    cfg = {
+        "default_model": "openrouter/openrouter/free",
+        "providers": {
+            "openrouter": {"kind": "openai", "models": ["openrouter/free"]},
+            "anthropic": {"kind": "anthropic", "models": []},
+        },
+        "aliases": {},
+    }
+    route = resolve_route("claude-fable-5-2", cfg)
+    assert route.provider_name == "openrouter"
+    assert route.model == "claude-fable-5-2"
+
+
+def test_bare_model_exact_provider_declaration_takes_precedence():
+    cfg = {
+        "default_model": "openrouter/openrouter/free",
+        "providers": {
+            "openrouter": {"kind": "openai", "models": ["openrouter/free"]},
+            "coarena": {"kind": "openai", "models": ["claude-fable-5-2"]},
+        },
+        "aliases": {},
+    }
+    route = resolve_route("claude-fable-5-2", cfg)
+    assert route.provider_name == "coarena"
+    assert route.model == "claude-fable-5-2"
