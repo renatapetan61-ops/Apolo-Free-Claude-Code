@@ -9,7 +9,6 @@ from afcc.puter_native import (
     _anthropic_response,
     _input,
     _worker_error,
-    request_puter_native,
     stream_puter_native,
 )
 from afcc.router import Route
@@ -162,7 +161,7 @@ async def test_native_stream_translates_reasoning_text_tools_and_usage(monkeypat
 
     monkeypatch.setenv("PUTER_AUTH_TOKEN", "test-token")
     monkeypatch.setattr("afcc.puter_native._worker_command", lambda: ["node", "worker.cjs"])
-    monkeypatch.setattr("afcc.puter_native._worker_environment", lambda: {})
+    monkeypatch.setattr("afcc.puter_native._worker_environment", dict)
     monkeypatch.setattr(
         "afcc.puter_native.asyncio.create_subprocess_exec", fake_create_subprocess_exec
     )
