@@ -68,6 +68,7 @@ def _input(route: Route, body: dict[str, Any], stream: bool) -> dict[str, Any]:
 
     return {
         "token": _api_key(route),
+        "provider": route.provider.get("puter_provider", "claude"),
         "payload": payload,
         "source": {
             "thinking": body.get("thinking"),
