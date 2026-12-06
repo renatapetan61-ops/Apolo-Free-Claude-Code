@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+import hmac
+import json
+import os
+from typing import Any
+
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+
+from .config import load_config, public_config, save_config
+from .providers import ProviderError, request_anthropic, request_openai, stream_openai_as_anthropic
+from .router import candidate_models, resolve_route
+
+app = FastAPI(title="Apolo Free Claude Code", version="0.1.0")
+
+
+def _authorized(authorization: str | None, x_api_key: str | None) -> bool:
+    expected = os.getenv("AFCC_PROXY_TOKEN")
+    if not expected:
+        return True
+    supplied = (x_api_key or "").strip()
+    if authorization and authorization.lower().startswith("bearer "):
+        supplied = authorization[7:].strip()
+    return bool(supplied) and hmac.compare_digest(supplied, expected)
+
+
+def _auth_or_401(authorization: str | None, x_api_key: str | None) -> None:
+    if not _authorized(authorization, x_api_key):
+        raise HTTPException(401, "Invalid AFCC proxy token")
+
+
+def _estimate_tokens(value: Any) -> int:
+    # Intentionally conservative approximation; this is not Anthropic's tokenizer.
+    text = json.dumps(value, ensure_ascii=False)
+    return max(1, (len(text) + 3) // 4)
+
+
+@app.get("/health")
+async def health():
+    cfg = load_config()
+    return {"status": "ok", "name": "Apolo Free Claude Code", "default_model": cfg.get("default_model")}
+
+
+@app.get("/v1/models")
+async def models(authorization: str | None = Header(default=None), x_api_key: str | None = Header(default=None)):
+    _auth_or_401(authorization, x_api_key)
+    cfg = load_config()
+    ids: set[str] = set()
+    for provider_name, provider in cfg.get("providers", {}).items():
+        ids.update(f"{provider_name}/{m}" for m in provider.get("models", []))
+    ids.update(cfg.get("aliases", {}).keys())
+    ids.update(cfg.get("fallback_models", []))
+    if cfg.get("default_model"):
+        ids.add(cfg["default_model"])
+    return {"data": [{"id": item, "type": "model", "display_name": item} for item in sorted(ids)], "has_more": False}
+
+
+@app.post("/v1/messages/count_tokens")
+async def count_tokens(request: Request, authorization: str | None = Header(default=None), x_api_key: str | None = Header(default=None)):
+    _auth_or_401(authorization, x_api_key)
+    body = await request.json()
+    return {"input_tokens": _estimate_tokens(body)}
+
+
+@app.post("/v1/messages")
+async def messages(request: Request, authorization: str | None = Header(default=None), x_api_key: str | None = Header(default=None)):
+    _auth_or_401(authorization, x_api_key)
+    body = await request.json()
+    cfg = load_config()
+    errors: list[str] = []
+    timeout = float(cfg.get("request_timeout", 120))
+    for candidate in candidate_models(body.get("model"), cfg):
+        try:
+            route = resolve_route(candidate, cfg)
+            if route.provider.get("kind") == "anthropic":
+                if body.get("stream"):
+                    # Native Anthropic streaming is forwarded without protocol translation.
+                    raise HTTPException(501, "Native Anthropic streaming is not implemented in this initial release; set stream=false or use an OpenAI-compatible provider.")
+                return await request_anthropic(route, body, timeout)
+            if body.get("stream"):
+                return StreamingResponse(stream_openai_as_anthropic(route, body, timeout), media_type="text/event-stream")
+            return await request_openai(route, body, timeout)
+        except HTTPException:
+            raise
+        except (ProviderError, ValueError) as exc:
+            errors.append(f"{candidate}: {exc}")
+    raise HTTPException(502, "All AFCC model routes failed: " + " | ".join(errors))
+
+
+@app.post("/v1/chat/completions")
+async def chat_completions(request: Request, authorization: str | None = Header(default=None), x_api_key: str | None = Header(default=None)):
+    _auth_or_401(authorization, x_api_key)
+    body = await request.json()
+    cfg = load_config()
+    errors: list[str] = []
+    for candidate in candidate_models(body.get("model"), cfg):
+        try:
+            route = resolve_route(candidate, cfg)
+            if route.provider.get("kind") != "openai":
+                raise ProviderError("OpenAI Chat Completions currently requires an OpenAI-compatible provider", 400)
+            # Use the provider-native chat endpoint; this route is primarily for Codex/OpenAI-compatible clients.
+            from .providers import _api_key
+            import httpx
+            key = _api_key(route)
+            base = route.provider.get("base_url", "").rstrip("/")
+            payload = dict(body)
+            payload["model"] = route.model
+            async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client:
+                response = await client.post(f"{base}/chat/completions",
+                    headers={"Authorization": f"Bearer {key}", "content-type": "application/json"}, json=payload)
+            if response.is_error:
+                raise ProviderError(f"{route.provider_name}: {response.status_code} {response.text[:500]}", response.status_code)
+            return JSONResponse(response.json())
+        except (ProviderError, ValueError) as exc:
+            errors.append(f"{candidate}: {exc}")
+    raise HTTPException(502, "All AFCC model routes failed: " + " | ".join(errors))
+
+
+@app.get("/admin", response_class=HTMLResponse)
+async def admin():
+    return HTMLResponse("""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AFCC Admin</title>
+<style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:0 18px;background:#10131a;color:#e8edf5}pre,textarea{background:#1b2230;color:#dce7f7;padding:14px;border-radius:8px;width:100%;box-sizing:border-box}button{padding:10px 16px;border:0;border-radius:8px;background:#8b9cff;color:#111;font-weight:700}small{color:#9aa8bd}</style>
+<h1>Apolo Free Claude Code</h1><p>Local provider gateway · <small>Secrets are never displayed by this page.</small></p>
+<p id="status">Loading configuration…</p><textarea id="cfg" rows="26" spellcheck="false"></textarea><p><button onclick="save()">Save configuration</button> <button onclick="load()">Reload</button></p><pre id="result"></pre>
+<script>
+async function load(){let r=await fetch('/admin/api/config');let j=await r.json();document.querySelector('#cfg').value=JSON.stringify(j,null,2);document.querySelector('#status').textContent='Configuration loaded. API keys must be set in environment variables.'}
+async function save(){try{let body=JSON.parse(document.querySelector('#cfg').value);let r=await fetch('/admin/api/config',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.querySelector('#result').textContent=JSON.stringify(await r.json(),null,2)}catch(e){document.querySelector('#result').textContent=String(e)}}
+load();
+</script></html>""")
+
+
+@app.get("/admin/api/config")
+async def get_admin_config(request: Request):
+    if request.client and request.client.host not in ("127.0.0.1", "::1", "testclient"):
+        raise HTTPException(403, "Admin API is loopback-only")
+    return public_config(load_config())
+
+
+@app.put("/admin/api/config")
+async def put_admin_config(request: Request):
+    if request.client and request.client.host not in ("127.0.0.1", "::1", "testclient"):
+        raise HTTPException(403, "Admin API is loopback-only")
+    cfg = await request.json()
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("providers", {}), dict):
+        raise HTTPException(400, "Invalid configuration object")
+    save_config(cfg)
+    return {"saved": True, "config": public_config(load_config())}
