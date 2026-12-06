@@ -128,6 +128,26 @@ does not itself guarantee unlimited or permanently free inference; usage,
 allowances, and charges depend on the Puter account and its current terms.
 Check the account dashboard before running long coding-agent sessions.
 
+#### Native Puter.js adapter (recommended for Claude models)
+
+The OpenAI-compatible bridge cannot reproduce Anthropic-only signed thinking blocks and
+some beta features. For Claude Code sessions that need native Claude reasoning metadata,
+use the Puter.js SDK adapter instead:
+
+```bash
+afcc setup puter-native
+```
+
+This installs `@heyputer/puter.js` under `~/.local/share/afcc/puter`, configures the
+`puter-native` provider, and selects `claude-opus-5-5` as the default model. The adapter
+uses Puter's native `puter.ai.chat()` API with normalization, tool calling, thinking
+controls, signed reasoning-detail round trips, streaming text/tool events, and upstream
+usage/error reporting. It does not execute tools itself; Claude Code remains responsible
+for executing its own tools. Puter's model access, quota, and User-Pays billing still apply.
+
+Use `afcc setup puter` for the existing OpenAI-compatible endpoint, or
+`afcc setup puter-native` for the native SDK route.
+
 **Claude Code compatibility:** AFCC exposes the Anthropic Messages routes Claude Code expects,
 including token counting, non-streaming messages, SSE message events, tool calls/results,
 finish-reason translation, usage reporting, and the `anthropic-version` / `anthropic-beta`
