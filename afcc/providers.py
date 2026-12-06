@@ -39,9 +39,14 @@ def _api_key(route: Route) -> str:
     if route.provider.get("api_key_optional"):
         return "afcc-local"
     if route.provider_name.startswith("puter"):
+        setup_command = (
+            "afcc setup puter-native"
+            if route.provider_name == "puter-native"
+            else "afcc setup puter"
+        )
         raise ProviderError(
             "Puter auth token is missing. Set PUTER_AUTH_TOKEN in your .env file "
-            "or run 'afcc setup puter'. Create a token at https://puter.com/dashboard.",
+            f"or run '{setup_command}'. Create a token at https://puter.com/dashboard.",
             401,
         )
     label = ", ".join(env_names or []) or "provider api_key"
