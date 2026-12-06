@@ -37,6 +37,18 @@ DEFAULT_CONFIG: dict[str, Any] = {
                 "claude-sonnet-4-5",
             ],
         },
+        "puter-native": {
+            "kind": "puter_native",
+            "api_key_env": "PUTER_AUTH_TOKEN",
+            "models": [
+                "claude-opus-5-5",
+                "claude-sonnet-5-5",
+                "claude-haiku-5-5",
+                "claude-sonnet-4-6",
+                "claude-opus-4-5",
+                "claude-haiku-4-5",
+            ],
+        },
         "anthropic": {
             "kind": "anthropic",
             "base_url": "https://api.anthropic.com",
