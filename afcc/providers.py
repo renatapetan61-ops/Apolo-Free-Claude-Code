@@ -170,8 +170,12 @@ def _openai_payload(body: dict[str, Any], model: str, stream: bool) -> dict[str,
         "stream": stream,
         "max_tokens": body.get("max_tokens", 4096),
     }
-    for src, dst in (("temperature", "temperature"), ("top_p", "top_p"),
-                     ("stop_sequences", "stop")):
+    for src, dst in (
+        ("temperature", "temperature"), ("top_p", "top_p"),
+        ("stop_sequences", "stop"), ("presence_penalty", "presence_penalty"),
+        ("frequency_penalty", "frequency_penalty"), ("seed", "seed"),
+        ("reasoning_effort", "reasoning_effort"),
+    ):
         if src in body:
             payload[dst] = body[src]
     if body.get("tools"):
@@ -184,6 +188,8 @@ def _openai_payload(body: dict[str, Any], model: str, stream: bool) -> dict[str,
             payload["tool_choice"] = "required"
         elif isinstance(choice, dict) and choice.get("type") == "auto":
             payload["tool_choice"] = "auto"
+        elif isinstance(choice, dict) and choice.get("type") == "none":
+            payload["tool_choice"] = "none"
         else:
             payload["tool_choice"] = choice
     return payload
