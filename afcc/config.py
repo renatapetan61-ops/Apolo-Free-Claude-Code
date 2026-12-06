@@ -15,6 +15,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "kind": "openai",
             "base_url": "https://openrouter.ai/api/v1",
             "api_key_env": "OPENROUTER_API_KEY",
+            "responses_api": true,
             "models": ["openrouter/free"],
         },
         "anthropic": {
