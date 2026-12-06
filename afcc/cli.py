@@ -333,7 +333,7 @@ def models(discover: bool = typer.Option(False, "--discover", help="Discover mod
             env_names = provider.get("api_key_envs") or provider.get("api_key_env")
             if isinstance(env_names, str):
                 env_names = [env_names]
-            key = next((os.getenv(item) for item in (env_names or []) if os.getenv(item)), "")
+            key = next((os.getenv(item) for item in (env_names or []) if os.getenv(item)), "") or provider.get("api_key", "")
             if not key and not provider.get("api_key_optional"):
                 continue
             base = provider.get("base_url", "").rstrip("/")
