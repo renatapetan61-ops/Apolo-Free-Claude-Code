@@ -52,7 +52,7 @@ def _api_key(route: Route) -> str:
 
 def _upstream_error(route: Route, status_code: int, detail: str) -> ProviderError:
     """Normalize provider errors while preserving useful upstream diagnostics."""
-    excerpt = detail.strip().replace("\\n", " ")[:600]
+    excerpt = detail.strip().replace("\n", " ")[:600]
     if route.provider_name == "puter":
         lowered = detail.lower()
         if status_code in (401, 403):
@@ -281,7 +281,7 @@ async def stream_openai_as_anthropic(
     ) as response:
             if response.is_error:
                 detail = (await response.aread()).decode("utf-8", "replace")
-                raise ProviderError(f"{route.provider_name}: {response.status_code} {detail[:800]}", response.status_code)
+                raise _upstream_error(route, response.status_code, detail)
             yield _sse("message_start", {"type": "message_start", "message": {
                 "id": "msg_afcc_stream", "type": "message", "role": "assistant",
                 "model": route.model, "content": [], "stop_reason": None,
