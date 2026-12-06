@@ -213,7 +213,7 @@ def _anthropic_headers(route: Route, forwarded: dict[str, str] | None = None) ->
         lowered = name.lower()
         if lowered in {"anthropic-version", "anthropic-beta"}:
             headers[lowered] = value
-    return headers}
+    return headers
 
 
 async def request_anthropic(route: Route, body: dict[str, Any], timeout: float) -> dict[str, Any]:
@@ -383,7 +383,7 @@ async def stream_openai_as_anthropic(
                     function = call.get("function") or {}
                     if function.get("name"):
                         tool["name"] += function["name"]
-                    if not tool["started"] and (tool["name"] or function.get("arguments")):
+                    if not tool["started"] and function.get("arguments"):
                         tool["started"] = True
                         yield _sse("content_block_start", {
                             "type": "content_block_start", "index": tool["index"],
@@ -410,6 +410,15 @@ async def stream_openai_as_anthropic(
                 "type": "content_block_stop", "index": text_index,
             })
         for tool in tools.values():
+            if not tool["started"]:
+                tool["started"] = True
+                yield _sse("content_block_start", {
+                    "type": "content_block_start", "index": tool["index"],
+                    "content_block": {
+                        "type": "tool_use", "id": tool["id"] or "toolu_afcc",
+                        "name": tool["name"] or "tool", "input": {},
+                    },
+                })
             if tool["started"]:
                 yield _sse("content_block_stop", {
                     "type": "content_block_stop", "index": tool["index"],
