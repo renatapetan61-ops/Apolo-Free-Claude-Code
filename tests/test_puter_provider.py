@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from afcc.providers import ProviderError, _api_key, _openai_payload, _upstream_error
-from afcc.router import Route
+from afcc.router import Route, resolve_route
 
 
 def test_puter_provider_uses_personal_token_environment_variable(monkeypatch):
@@ -81,3 +81,29 @@ def test_anthropic_tools_are_translated_for_puter_openai_api():
     assert assistant["tool_calls"][0]["function"]["name"] == "read_file"
     assert payload["messages"][3]["role"] == "tool"
     assert payload["messages"][3]["tool_call_id"] == "toolu_1"
+
+
+
+def test_puter_default_provider_accepts_custom_bare_model_ids():
+    cfg = {
+        "default_model": "puter/claude-sonnet-5-5",
+        "providers": {
+            "puter": {
+                "kind": "openai",
+                "base_url": "https://api.puter.com/puterai/openai/v1",
+                "api_key_env": "PUTER_AUTH_TOKEN",
+                "models": ["claude-sonnet-5-5"],
+            }
+        },
+    }
+    route = resolve_route("claude-model-added-next-month", cfg)
+    assert route.provider_name == "puter"
+    assert route.model == "claude-model-added-next-month"
+
+
+def test_puter_rate_limit_error_is_actionable():
+    route = Route("puter", {}, "claude-sonnet-5-5")
+    error = _upstream_error(route, 429, '{"error":"rate limit exceeded"}')
+    assert error.status_code == 429
+    assert "rate limit" in str(error).lower()
+    assert "puter.com/dashboard" in str(error)
