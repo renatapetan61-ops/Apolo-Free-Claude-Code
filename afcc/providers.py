@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import itertools
+import threading
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -16,18 +18,30 @@ class ProviderError(RuntimeError):
         self.status_code = status_code
 
 
+_key_counter = itertools.count()
+_key_lock = threading.Lock()
+
+
 def _api_key(route: Route) -> str:
-    env_name = route.provider.get("api_key_env")
-    key = os.getenv(env_name, "") if env_name else ""
-    key = key or route.provider.get("api_key", "")
-    if not key and route.provider.get("api_key_optional"):
+    """Select a configured key; multiple environment variables rotate round-robin."""
+    env_names = route.provider.get("api_key_envs") or route.provider.get("api_key_env")
+    if isinstance(env_names, str):
+        env_names = [env_names]
+    available = [(name, os.getenv(name, "")) for name in (env_names or []) if os.getenv(name)]
+    if available:
+        with _key_lock:
+            index = next(_key_counter) % len(available)
+        return available[index][1]
+    key = route.provider.get("api_key", "")
+    if key:
+        return key
+    if route.provider.get("api_key_optional"):
         return "afcc-local"
-    if not key:
-        raise ProviderError(
-            f"Missing credential: set {env_name or 'provider api_key'} for {route.provider_name}",
-            401,
-        )
-    return key
+    label = ", ".join(env_names or []) or "provider api_key"
+    raise ProviderError(
+        f"Missing credential: set one of [{label}] for {route.provider_name}",
+        401,
+    )
 
 
 def _content_to_openai(content: Any) -> Any:
