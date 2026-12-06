@@ -69,13 +69,13 @@ Create the config file:
       "kind": "anthropic",
       "base_url": "https://api.anthropic.com",
       "api_key_env": "ANTHROPIC_API_KEY",
-      "models": ["claude-sonnet-latest", "claude-haiku-latest"]
+      "models": ["claude-sonnet-5-5", "claude-haiku-5-5"]
     }
   },
   "aliases": {
-    "opus": "anthropic/claude-opus-latest",
-    "sonnet": "anthropic/claude-sonnet-latest",
-    "haiku": "anthropic/claude-haiku-latest"
+    "opus": "anthropic/claude-opus-5-5",
+    "sonnet": "anthropic/claude-sonnet-5-5",
+    "haiku": "anthropic/claude-haiku-5-5"
   }
 }
 ```
@@ -118,7 +118,7 @@ Model IDs and free-tier availability change. Confirm the exact model ID and term
 export ANTHROPIC_API_KEY="your-own-Anthropic-API-key"
 ```
 
-Configure provider `anthropic` with kind `anthropic` and base URL `https://api.anthropic.com`. Requests are billed/limited under that key owner's Anthropic agreement. For Bedrock or Vertex, configure a provider endpoint/credential according to that provider's official instructions; this initial release does not pretend those credentials are interchangeable with an Anthropic API key.
+Configure provider `anthropic` with kind `anthropic` and base URL `https://api.anthropic.com`. Current example API model IDs are `claude-opus-5-5`, `claude-sonnet-5-5`, and `claude-haiku-5-5`; check Anthropic's model catalog for changes. Requests are billed/limited under that key owner's Anthropic agreement. For Bedrock or Vertex, configure a provider endpoint/credential according to that provider's official instructions; this initial release does not pretend those credentials are interchangeable with an Anthropic API key.
 
 ## Launch coding CLIs
 
