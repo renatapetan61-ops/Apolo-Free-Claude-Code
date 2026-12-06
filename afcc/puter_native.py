@@ -218,17 +218,52 @@ async def stream_puter_native(
     output_tokens = 0
     stop_reason = "end_turn"
     started = False
-    yield _sse("message_start", {"type": "message_start", "message": {
-        "id": "msg_puter_native_stream", "type": "message", "role": "assistant",
-        "model": route.model, "content": [], "stop_reason": None,
-        "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0},
-    }})
 
     try:
-        while True:
-            line = await asyncio.wait_for(process.stdout.readline(), timeout=timeout)
-            if not line:
-                break
+        first_line = await asyncio.wait_for(process.stdout.readline(), timeout=timeout)
+        if not first_line:
+            returncode = await process.wait()
+            stderr = await process.stderr.read()
+            if returncode:
+                raise _worker_error(stderr, returncode)
+            yield _sse("message_start", {"type": "message_start", "message": {
+                "id": "msg_puter_native_stream", "type": "message", "role": "assistant",
+                "model": route.model, "content": [], "stop_reason": None,
+                "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0},
+            }})
+            yield _sse("message_delta", {
+                "type": "message_delta",
+                "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                "usage": {"output_tokens": 0},
+            })
+            yield _sse("message_stop", {"type": "message_stop"})
+            return
+        try:
+            first_part = json.loads(first_line)
+        except json.JSONDecodeError:
+            first_part = {}
+        if first_part.get("type") == "error":
+            raise ProviderError(
+                str(first_part.get("message") or "Puter SDK stream failed"),
+                int(first_part.get("status") or 502),
+            )
+        yield _sse("message_start", {"type": "message_start", "message": {
+            "id": "msg_puter_native_stream", "type": "message", "role": "assistant",
+            "model": route.model, "content": [], "stop_reason": None,
+            "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0},
+        }})
+
+        async def pending_lines():
+            yield first_line
+            while True:
+                next_line = await asyncio.wait_for(
+                    process.stdout.readline(), timeout=timeout
+                )
+                if not next_line:
+                    break
+                yield next_line
+
+        async for line in pending_lines():
             try:
                 part = json.loads(line)
             except json.JSONDecodeError:
