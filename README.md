@@ -125,13 +125,13 @@ Configure provider `anthropic` with kind `anthropic` and base URL `https://api.a
 Start the proxy, then in another terminal:
 
 ```bash
-afcc claude       # launches installed claude binary using AFCC endpoint
+afcc claude       # launches installed claude binary using AFCC endpoint\nafcc claude-native # launches official Claude Code directly with your own Anthropic login
 afcc codex        # launches codex with OpenAI-compatible endpoint
 afcc opencode     # launches opencode with OpenAI-compatible endpoint
 afcc cline        # best-effort launcher for a locally installed Cline CLI\nafcc pi           # launches Pi with Anthropic-compatible endpoint\nafcc aider        # launches Aider with OpenAI-compatible endpoint
 ```
 
-AFCC never installs or modifies Claude Code itself. Use your own supported authentication/credential. For a direct Claude subscription sign-in, use the official unmodified Claude Code login flow and do not route subscription OAuth through AFCC.
+AFCC never installs or modifies Claude Code itself. Use your own supported authentication/credential. For actual Claude models under a Claude Free/Pro/Max/etc. entitlement, use `afcc claude-native`. It launches the unmodified official CLI directly and leaves Anthropic's own sign-in flow in control. Access and model choice are limited to what Anthropic grants that account; AFCC does not make paid models free. Do not route consumer subscription OAuth through the AFCC proxy.
 
 ## More provider presets\n\nThe built-in catalog also includes Groq, Mistral, Cerebras, Fireworks, Together, Ollama, and LM Studio. Set the corresponding API key environment variable for hosted services. Ollama and LM Studio are configured as local, no-key endpoints by default. For Codex, use a provider that explicitly supports the Responses API (the OpenRouter preset is enabled for this route).\n\n## Environment variables
 
