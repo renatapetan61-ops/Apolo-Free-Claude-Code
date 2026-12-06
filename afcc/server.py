@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import os
-from typing import Any
+
+import httpx
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
@@ -31,10 +33,28 @@ def _auth_or_401(authorization: str | None, x_api_key: str | None) -> None:
         raise HTTPException(401, "Invalid AFCC proxy token")
 
 
-def _estimate_tokens(value: Any) -> int:
+def _estimate_tokens(value: object) -> int:
     # Intentionally conservative approximation; this is not Anthropic's tokenizer.
     text = json.dumps(value, ensure_ascii=False)
     return max(1, (len(text) + 3) // 4)
+
+
+async def _call_with_retry(handler, route, body, cfg):
+    retries = max(0, min(int(cfg.get("max_retries", 1)), 5))
+    timeout = float(cfg.get("request_timeout", 120))
+    for attempt in range(retries + 1):
+        try:
+            return await handler(route, body, timeout)
+        except ProviderError as exc:
+            retryable = exc.status_code in (408, 429, 500, 502, 503, 504)
+            if not retryable or attempt >= retries:
+                raise
+            await asyncio.sleep(min(0.5 * (2 ** attempt), 3))
+        except httpx.HTTPError:
+            if attempt >= retries:
+                raise
+            await asyncio.sleep(min(0.5 * (2 ** attempt), 3))
+    raise RuntimeError("Provider retry loop ended unexpectedly")
 
 
 @app.get("/health")
@@ -86,7 +106,7 @@ async def messages(request: Request, authorization: str | None = Header(default=
                         started = True
                         yield chunk
                     return
-                except (ProviderError, ValueError, OSError) as exc:
+                except (ProviderError, ValueError, OSError, httpx.HTTPError) as exc:
                     errors.append(f"{candidate}: {exc}")
                     if started:
                         yield "event: error\\ndata: " + json.dumps({"type":"error","error":{"type":"upstream_error","message":str(exc)}}) + "\\n\\n"
@@ -97,9 +117,9 @@ async def messages(request: Request, authorization: str | None = Header(default=
         try:
             route = resolve_route(candidate, cfg)
             if route.provider.get("kind") == "anthropic":
-                return await request_anthropic(route, body, timeout)
-            return await request_openai(route, body, timeout)
-        except (ProviderError, ValueError) as exc:
+                return await _call_with_retry(request_anthropic, route, body, cfg)
+            return await _call_with_retry(request_openai, route, body, cfg)
+        except (ProviderError, ValueError, httpx.HTTPError) as exc:
             errors.append(f"{candidate}: {exc}")
     raise HTTPException(502, "All AFCC model routes failed: " + " | ".join(errors))
 
