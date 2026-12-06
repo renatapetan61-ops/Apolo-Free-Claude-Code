@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import itertools
 import json
 import os
-import itertools
 import threading
 from collections.abc import AsyncIterator
 from typing import Any
