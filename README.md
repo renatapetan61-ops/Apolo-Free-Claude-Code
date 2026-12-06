@@ -128,6 +128,17 @@ does not itself guarantee unlimited or permanently free inference; usage,
 allowances, and charges depend on the Puter account and its current terms.
 Check the account dashboard before running long coding-agent sessions.
 
+**Claude Code compatibility:** AFCC exposes the Anthropic Messages routes Claude Code expects,
+including token counting, non-streaming messages, SSE message events, tool calls/results,
+finish-reason translation, usage reporting, and the `anthropic-version` / `anthropic-beta`
+headers when forwarding to a native Anthropic-compatible provider. For OpenAI-compatible
+providers such as the Puter preset, AFCC translates text, supported image inputs, tool calls,
+and incremental tool-argument deltas. Anthropic-only features that have no OpenAI equivalent
+(such as signed thinking blocks, Anthropic prompt-cache controls, and server-side Anthropic
+tools/citations) cannot be faithfully synthesized by this bridge. Use a provider configured
+with `kind: "anthropic"` when those features are required. The upstream provider must also
+actually expose the requested model; listing a model ID in AFCC does not grant access.
+
 ```json
 {
   "default_model": "puter/claude-sonnet-5-5"
