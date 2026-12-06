@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "default_model": "openrouter/free",
     "fallback_models": [],
@@ -95,6 +97,7 @@ def config_path() -> Path:
 
 
 def load_config() -> dict[str, Any]:
+    load_dotenv(override=False)
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))
     path = config_path()
     if path.exists():
