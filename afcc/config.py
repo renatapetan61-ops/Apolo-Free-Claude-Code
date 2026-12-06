@@ -15,7 +15,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "kind": "openai",
             "base_url": "https://openrouter.ai/api/v1",
             "api_key_env": "OPENROUTER_API_KEY",
-            "responses_api": true,
+            "responses_api": True,
             "models": ["openrouter/free"],
         },
         "anthropic": {
@@ -75,13 +75,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "ollama": {
             "kind": "openai",
             "base_url": "http://127.0.0.1:11434/v1",
-            "api_key_optional": true,
+            "api_key_optional": True,
             "models": [],
         },
         "lm_studio": {
             "kind": "openai",
             "base_url": "http://127.0.0.1:1234/v1",
-            "api_key_optional": true,
+            "api_key_optional": True,
             "models": [],
         },
     },
