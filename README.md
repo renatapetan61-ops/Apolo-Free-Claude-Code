@@ -57,13 +57,13 @@ Create the config file:
 ```json
 {
   "default_model": "openrouter/free",
-  "fallback_models": ["openrouter/nvidia/nemotron-3-ultra:free", "openrouter/google/gemma-4-31b-it:free"],
+  "fallback_models": ["openrouter/nvidia/nemotron-3-ultra-550b-a55b-20260604:free", "openrouter/google/gemma-4-31b-it:free"],
   "providers": {
     "openrouter": {
       "kind": "openai",
       "base_url": "https://openrouter.ai/api/v1",
       "api_key_env": "OPENROUTER_API_KEY",
-      "models": ["free", "nvidia/nemotron-3-ultra:free", "google/gemma-4-31b-it:free"]
+      "models": ["free", "nvidia/nemotron-3-ultra-550b-a55b-20260604:free", "google/gemma-4-31b-it:free"]
     },
     "anthropic": {
       "kind": "anthropic",
