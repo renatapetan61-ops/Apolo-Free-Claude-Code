@@ -10,6 +10,7 @@ function buildOptions(input) {
     stream: Boolean(input.stream),
     normalize: true,
     fallback: false,
+    provider: input.provider || "claude",
     max_tokens: payload.max_tokens,
     temperature: payload.temperature,
     top_p: payload.top_p,
