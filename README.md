@@ -1,4 +1,6 @@
-# Apolo Free Claude Code (AFCC)\n\n**Current development release: 0.2.0**
+# Apolo Free Claude Code (AFCC)
+
+**Current development release: 0.2.0**
 
 An independent, local-first AI coding gateway and CLI launcher. AFCC provides an Anthropic Messages-compatible proxy, OpenAI-compatible routing, multiple providers, ordered fallbacks, model aliases, and launch profiles for coding CLIs.
 
