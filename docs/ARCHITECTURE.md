@@ -50,7 +50,7 @@ Do not import Claude.ai browser cookies, reuse OAuth subscription tokens, impers
 
 ## Free provider strategy
 
-Free tiers are independent offers from upstream providers. They can have daily/monthly quotas, rate limits, model removals, geographic limits, tool-call restrictions, and changing terms. AFCC's fallback is best-effort; it cannot make an unavailable provider free or guarantee uninterrupted free inference.
+Free tiers are independent offers from upstream providers. As of the current research, OpenRouter advertises a free tier with 25+ free models and 50 free-model requests/day (20/minute; failed attempts may count). NVIDIA lists serverless free endpoints for selected NIM models. Google AI Studio advertises a Gemini API free tier with lower rate limits. These are upstream offers, not AFCC guarantees. They can have daily/monthly quotas, rate limits, model removals, geographic limits, tool-call restrictions, and changing terms. AFCC's fallback is best-effort; it cannot make an unavailable provider free or guarantee uninterrupted free inference.
 
 Suggested providers to evaluate:
 - OpenRouter free model catalog and `openrouter/free`.
