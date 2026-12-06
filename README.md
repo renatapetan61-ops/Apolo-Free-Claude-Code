@@ -13,7 +13,7 @@ AFCC is an independent community project and is not affiliated with or endorsed 
 - Anthropic Messages API: `POST /v1/messages`, token-count compatibility endpoint, model listing, SSE streaming.
 - OpenAI Chat Completions API: `POST /v1/chat/completions`.
 - Provider adapters: Anthropic-native and OpenAI-compatible providers (NVIDIA NIM, OpenRouter, Google AI Studio OpenAI-compatible endpoint, DeepSeek, Groq, Cerebras, Together, Fireworks, compatible custom endpoints, LM Studio, Ollama).
-- Model aliases: default, Opus/Sonnet/Haiku-style aliases can map to any configured model. Alias names do **not** change the underlying model identity.
+- Model aliases: default, Opus/Sonnet/Haiku-style aliases can map to any configured model. Alias names do **not** change the underlying model identity. When Claude Code sends a bare model ID (for example, after `/model`), AFCC first checks exact provider declarations and otherwise routes that ID through the provider namespace in `default_model`.
 - Ordered model/provider fallback, bounded retries, timeout handling, and per-provider API keys.
 - Local-only admin page and JSON config API.
 - CLI launch profiles for Claude Code, Codex, OpenCode, Pi, Aider, Cline (best-effort), and a generic launcher for compatible tools. Each CLI remains its original, unmodified upstream binary.
