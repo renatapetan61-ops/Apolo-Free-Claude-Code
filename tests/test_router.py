@@ -17,3 +17,13 @@ def test_alias_and_fallback_order():
     }
     assert resolve_route("sonnet", cfg).model == "a"
     assert candidate_models(None, cfg) == ["nim/a", "or/free"]
+
+
+def test_openrouter_free_router_keeps_upstream_namespace():
+    cfg = {
+        "providers": {"openrouter": {"kind": "openai"}},
+        "aliases": {},
+    }
+    route = resolve_route("openrouter/openrouter/free", cfg)
+    assert route.provider_name == "openrouter"
+    assert route.model == "openrouter/free"
