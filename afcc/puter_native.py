@@ -442,7 +442,7 @@ async def stream_puter_native(
             "usage": {"output_tokens": output_tokens},
         })
         yield _sse("message_stop", {"type": "message_stop"})
-    except asyncio.TimeoutError as exc:
+    except TimeoutError as exc:
         process.kill()
         await process.wait()
         error = ProviderError("Puter SDK stream timed out", 504)
