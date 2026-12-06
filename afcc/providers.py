@@ -224,7 +224,7 @@ async def stream_anthropic(route: Route, body: dict[str, Any], timeout: float) -
     ) as response:
             if response.is_error:
                 detail = (await response.aread()).decode("utf-8", "replace")
-                raise ProviderError(f"{route.provider_name}: {response.status_code} {detail[:800]}", response.status_code)
+                raise _upstream_error(route, response.status_code, detail)
             async for line in response.aiter_lines():
                 if line.startswith(("event:", "data:")):
                     yield line + "\n"
