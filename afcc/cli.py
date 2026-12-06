@@ -154,6 +154,9 @@ def _launch(binary: str, profile: str, args: list[str]):
         env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
         env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
         env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model
+        # Claude Code 2.1.337+ can populate its native /model picker from
+        # the gateway's authenticated GET /v1/models endpoint.
+        env["CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY"] = "1"
         env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
         env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
     elif profile == "codex":
