@@ -80,7 +80,7 @@ Create the config file:
 }
 ```
 
-Model IDs and free-tier availability change. Confirm the exact model ID and terms in the provider dashboard. OpenRouter's free router and `:free` variants are rate-limited and availability is provider-controlled.
+Model IDs and free-tier availability change. Confirm the exact model ID and terms in the provider dashboard. OpenRouter currently advertises 25+ free models and a free-tier allowance of 50 requests/day (20/minute); failed attempts can count toward the cap. Its `openrouter/free` router selects an eligible free model dynamically. NVIDIA currently lists serverless free endpoints for selected NIM models, and Google AI Studio offers a limited Gemini API free tier. These quotas are controlled by the upstream providers and can change.
 
 ### NVIDIA NIM
 
