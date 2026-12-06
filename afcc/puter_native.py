@@ -10,8 +10,8 @@ from typing import Any
 
 from .providers import (
     ProviderError,
-    _api_key,
     _anthropic_stop_reason,
+    _api_key,
     _openai_payload,
     _sse,
 )
@@ -178,7 +178,7 @@ async def request_puter_native(
             process.communicate(json.dumps(payload).encode("utf-8")),
             timeout=timeout,
         )
-    except asyncio.TimeoutError as exc:
+    except TimeoutError as exc:
         raise ProviderError("Puter SDK request timed out", 504) from exc
     except OSError as exc:
         raise ProviderError(f"Could not start Puter SDK worker: {exc}", 503) from exc
