@@ -19,8 +19,8 @@ from .providers import (
     stream_anthropic,
     stream_openai_as_anthropic,
 )
-from .router import Route, candidate_models, resolve_route
 from .puter_native import request_puter_native, stream_puter_native
+from .router import Route, candidate_models, resolve_route
 
 app = FastAPI(title="Apolo Free Claude Code", version="0.2.0")
 
