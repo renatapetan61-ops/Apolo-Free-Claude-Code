@@ -45,7 +45,11 @@ def _launch(binary: str, profile: str, args: list[str]):
         env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
     else:
         env["OPENAI_BASE_URL"] = f"{base}/v1"
+        env["OPENAI_API_BASE"] = f"{base}/v1"
         env["OPENAI_API_KEY"] = token or "afcc-local"
+    if profile == "anthropic":
+        env["ANTHROPIC_BASE_URL"] = base
+        env["ANTHROPIC_API_KEY"] = token or env.get("ANTHROPIC_API_KEY", "afcc-local")
     typer.echo(f"Launching {binary} via AFCC at {base} (model={model})")
     raise typer.Exit(subprocess.call([executable, *args], env=env))
 
@@ -66,6 +70,18 @@ def codex(ctx: typer.Context):
 def opencode(ctx: typer.Context):
     """Launch OpenCode with the AFCC OpenAI-compatible endpoint."""
     _launch("opencode", "openai", list(ctx.args))
+
+
+@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def pi(ctx: typer.Context):
+    """Launch Pi using the AFCC Anthropic-compatible endpoint."""
+    _launch("pi", "anthropic", list(ctx.args))
+
+
+@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def aider(ctx: typer.Context):
+    """Launch Aider using the AFCC OpenAI-compatible endpoint."""
+    _launch("aider", "openai", list(ctx.args))
 
 
 @app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
