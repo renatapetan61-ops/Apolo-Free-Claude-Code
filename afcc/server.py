@@ -11,8 +11,14 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from .config import load_config, public_config, save_config
-from .providers import (ProviderError, request_anthropic, request_openai,
-                        stream_anthropic, stream_openai_as_anthropic)
+from .providers import (
+    ProviderError,
+    _api_key,
+    request_anthropic,
+    request_openai,
+    stream_anthropic,
+    stream_openai_as_anthropic,
+)
 from .router import candidate_models, resolve_route
 
 app = FastAPI(title="Apolo Free Claude Code", version="0.1.0")
@@ -136,8 +142,6 @@ async def chat_completions(request: Request, authorization: str | None = Header(
             if route.provider.get("kind") != "openai":
                 raise ProviderError("OpenAI Chat Completions currently requires an OpenAI-compatible provider", 400)
             # Use the provider-native chat endpoint; this route is primarily for Codex/OpenAI-compatible clients.
-            from .providers import _api_key
-            import httpx
             key = _api_key(route)
             base = route.provider.get("base_url", "").rstrip("/")
             payload = dict(body)
@@ -207,8 +211,9 @@ async def responses(request: Request, authorization: str | None = Header(default
             headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
             if body.get("stream"):
                 async def relay():
-                    async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client:
-                        async with client.stream("POST", f"{base}/responses", headers=headers, json=payload) as upstream:
+                    async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client, client.stream(
+                        "POST", f"{base}/responses", headers=headers, json=payload
+                    ) as upstream:
                             async for chunk in upstream.aiter_bytes():
                                 yield chunk
                 return StreamingResponse(relay(), media_type="text/event-stream")
