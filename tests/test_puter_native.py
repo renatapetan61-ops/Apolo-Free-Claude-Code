@@ -77,6 +77,24 @@ def test_native_input_passes_thinking_and_tool_schema(monkeypatch):
     assert payload["payload"]["messages"][0]["reasoning_details"][0]["signature"] == "signed"
 
 
+def test_native_provider_reports_its_own_setup_command_when_token_is_missing(monkeypatch):
+    monkeypatch.delenv("PUTER_AUTH_TOKEN", raising=False)
+    with pytest.raises(Exception) as exc:
+        _input(_route(), {
+            "max_tokens": 32,
+            "messages": [{"role": "user", "content": "hello"}],
+        }, False)
+    assert "afcc setup puter-native" in str(exc.value)
+
+
+def test_missing_puter_sdk_package_has_install_instructions():
+    error = _worker_error(
+        b"Error: Cannot find module '@heyputer/puter.js/src/init.cjs'", 1
+    )
+    assert error.status_code == 503
+    assert "afcc setup puter-native" in str(error)
+
+
 def test_native_quota_errors_are_actionable():
     error = _worker_error(
         b'{"message":"insufficient credits: quota exceeded","status":402}', 1
