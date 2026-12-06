@@ -240,19 +240,18 @@ async def responses(request: Request, authorization: str | None = Header(default
                     payload = dict(body)
                     payload["model"] = route.model
                     headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
-                    async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client:
-                        async with client.stream(
-                            "POST", f"{base}/responses", headers=headers, json=payload
-                        ) as upstream:
-                            if upstream.is_error:
-                                detail = (await upstream.aread()).decode("utf-8", "replace")
-                                raise ProviderError(
-                                    f"{route.provider_name}: {upstream.status_code} {detail[:600]}",
-                                    upstream.status_code,
-                                )
-                            async for chunk in upstream.aiter_bytes():
-                                started = True
-                                yield chunk
+                    async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client, client.stream(
+                        "POST", f"{base}/responses", headers=headers, json=payload
+                    ) as upstream:
+                        if upstream.is_error:
+                            detail = (await upstream.aread()).decode("utf-8", "replace")
+                            raise ProviderError(
+                                f"{route.provider_name}: {upstream.status_code} {detail[:600]}",
+                                upstream.status_code,
+                            )
+                        async for chunk in upstream.aiter_bytes():
+                            started = True
+                            yield chunk
                     return
                 except (ProviderError, ValueError, httpx.HTTPError) as exc:
                     failures.append(f"{candidate}: {exc}")
