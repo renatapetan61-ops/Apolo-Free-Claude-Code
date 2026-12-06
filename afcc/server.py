@@ -145,9 +145,21 @@ async def chat_completions(request: Request, authorization: str | None = Header(
             base = route.provider.get("base_url", "").rstrip("/")
             payload = dict(body)
             payload["model"] = route.model
+            headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
+            if body.get("stream"):
+                async def relay(base=base, headers=headers, payload=payload):
+                    async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client, client.stream(
+                        "POST", f"{base}/chat/completions", headers=headers, json=payload
+                    ) as upstream:
+                        if upstream.is_error:
+                            detail = (await upstream.aread()).decode("utf-8", "replace")
+                            yield "data: " + json.dumps({"error": {"message": detail[:500], "type": "upstream_error"}}) + "\n\n"
+                            return
+                        async for chunk in upstream.aiter_bytes():
+                            yield chunk
+                return StreamingResponse(relay(), media_type="text/event-stream")
             async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client:
-                response = await client.post(f"{base}/chat/completions",
-                    headers={"Authorization": f"Bearer {key}", "content-type": "application/json"}, json=payload)
+                response = await client.post(f"{base}/chat/completions", headers=headers, json=payload)
             if response.is_error:
                 raise ProviderError(f"{route.provider_name}: {response.status_code} {response.text[:500]}", response.status_code)
             return JSONResponse(response.json())
