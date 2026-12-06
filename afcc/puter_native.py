@@ -187,7 +187,6 @@ async def stream_puter_native(
     index = 0
     text_index: int | None = None
     thinking_index: int | None = None
-    thinking_signature: str | None = None
     open_tool: dict[str, Any] | None = None
     output_tokens = 0
     stop_reason = "end_turn"
@@ -231,6 +230,7 @@ async def stream_puter_native(
                     text_index = None
                 thinking_index = index
                 index += 1
+                started = True
                 yield _sse("content_block_start", {
                     "type": "content_block_start", "index": thinking_index,
                     "content_block": {"type": "thinking", "thinking": ""},
