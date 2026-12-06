@@ -75,7 +75,7 @@ async def models(authorization: str | None = Header(default=None), x_api_key: st
     ids: set[str] = set()
     for provider_name, provider in cfg.get("providers", {}).items():
         for model_id in provider.get("models", []):
-            ids.add(model_id if model_id.startswith(provider_name + "/") else f"{provider_name}/{model_id}")
+            ids.add(f"{provider_name}/{model_id}")
     ids.update(cfg.get("aliases", {}).keys())
     ids.update(cfg.get("fallback_models", []))
     if cfg.get("default_model"):
@@ -246,10 +246,16 @@ async def test_provider(request: Request):
     provider = cfg.get("providers", {}).get(provider_name)
     if not provider:
         raise HTTPException(404, f"Unknown provider: {provider_name}")
-    model = body.get("model") or (provider.get("models") or [None])[0]
+    model = body.get("model")
     if not model:
+        model = (provider.get("models") or [None])[0]
+        model_id = model
+    else:
+        if not model:
+            raise HTTPException(400, "Supply a model ID or declare one in provider.models")
+        model_id = model.split("/", 1)[1] if model.startswith(provider_name + "/") else model
+    if not model_id:
         raise HTTPException(400, "Supply a model ID or declare one in provider.models")
-    model_id = model.split("/", 1)[1] if model.startswith(provider_name + "/") else model
     route = Route(provider_name, provider, model_id)
     try:
         payload = {"model": model_id, "max_tokens": 24, "messages": [{"role": "user", "content": "Reply with the single word OK."}]}
