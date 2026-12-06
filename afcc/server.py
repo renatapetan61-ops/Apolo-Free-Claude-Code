@@ -109,9 +109,9 @@ async def messages(request: Request, authorization: str | None = Header(default=
                 except (ProviderError, ValueError, OSError, httpx.HTTPError) as exc:
                     errors.append(f"{candidate}: {exc}")
                     if started:
-                        yield "event: error\\ndata: " + json.dumps({"type":"error","error":{"type":"upstream_error","message":str(exc)}}) + "\\n\\n"
+                        yield "event: error\ndata: " + json.dumps({"type":"error","error":{"type":"upstream_error","message":str(exc)}}) + "\n\n"
                         return
-            yield "event: error\\ndata: " + json.dumps({"type":"error","error":{"type":"upstream_error","message":"All routes failed: " + " | ".join(errors)}}) + "\\n\\n"
+            yield "event: error\ndata: " + json.dumps({"type":"error","error":{"type":"upstream_error","message":"All routes failed: " + " | ".join(errors)}}) + "\n\n"
         return StreamingResponse(stream_with_fallback(), media_type="text/event-stream")
     for candidate in candidates:
         try:
@@ -148,7 +148,7 @@ async def chat_completions(request: Request, authorization: str | None = Header(
             if response.is_error:
                 raise ProviderError(f"{route.provider_name}: {response.status_code} {response.text[:500]}", response.status_code)
             return JSONResponse(response.json())
-        except (ProviderError, ValueError) as exc:
+        except (ProviderError, ValueError, httpx.HTTPError) as exc:
             errors.append(f"{candidate}: {exc}")
     raise HTTPException(502, "All AFCC model routes failed: " + " | ".join(errors))
 
