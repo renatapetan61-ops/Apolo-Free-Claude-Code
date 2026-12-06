@@ -14,7 +14,7 @@ AFCC is an independent community project and is not affiliated with or endorsed 
 - Model aliases: default, Opus/Sonnet/Haiku-style aliases can map to any configured model. Alias names do **not** change the underlying model identity.
 - Ordered model/provider fallback, bounded retries, timeout handling, and per-provider API keys.
 - Local-only admin page and JSON config API.
-- CLI launch profiles for Claude Code, Codex, OpenCode, Cline and generic tools. Each CLI remains its original, unmodified upstream binary.
+- CLI launch profiles for Claude Code, Codex, OpenCode, Pi, Aider, Cline (best-effort), and a generic launcher for compatible tools. Each CLI remains its original, unmodified upstream binary.
 - Secret values are read from environment variables or a local config file; never commit real keys.
 
 ## Reality about “free Claude”
@@ -131,7 +131,7 @@ afcc codex        # launches codex with OpenAI-compatible endpoint
 afcc opencode     # launches opencode with OpenAI-compatible endpoint
 afcc cline        # best-effort launcher for a locally installed Cline CLI
 afcc pi           # launches Pi with Anthropic-compatible endpoint
-afcc aider        # launches Aider with OpenAI-compatible endpoint
+afcc aider        # launches Aider with OpenAI-compatible endpoint\nafcc run --protocol anthropic my-agent-cli # generic Anthropic-compatible CLI
 ```
 
 AFCC never installs or modifies Claude Code itself. Use your own supported authentication/credential. For actual Claude models under a Claude Free/Pro/Max/etc. entitlement, use `afcc claude-native`. It launches the unmodified official CLI directly and leaves Anthropic's own sign-in flow in control. Access and model choice are limited to what Anthropic grants that account; AFCC does not make paid models free. Do not route consumer subscription OAuth through the AFCC proxy.
@@ -167,7 +167,7 @@ The built-in catalog also includes Groq, Mistral, Cerebras, Fireworks, Together,
 - Never place provider keys in source control, issue comments, screenshots, or logs.
 - Set `AFCC_PROXY_TOKEN` if multiple local processes/users can reach the proxy.
 - The admin API is loopback-only and does not return secret values.
-- Tool execution belongs to the coding CLI (Claude Code, Codex, OpenCode, etc.); AFCC is a model gateway, not a remote shell service.
+- Tool execution and autonomous file editing belong to the coding CLI (Claude Code, Codex, OpenCode, etc.); AFCC is the model gateway, not the coding agent or a remote shell service. Any other CLI can use `afcc run` if it accepts one of AFCC's supported API protocols.
 
 ## Development
 
