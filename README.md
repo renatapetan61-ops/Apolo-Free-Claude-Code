@@ -57,13 +57,13 @@ Create the config file:
 ```json
 {
   "default_model": "openrouter/free",
-  "fallback_models": ["nvidia/nemotron-3-ultra:free", "google/gemma-4-31b-it:free"],
+  "fallback_models": ["openrouter/nvidia/nemotron-3-ultra:free", "openrouter/google/gemma-4-31b-it:free"],
   "providers": {
     "openrouter": {
       "kind": "openai",
       "base_url": "https://openrouter.ai/api/v1",
       "api_key_env": "OPENROUTER_API_KEY",
-      "models": ["openrouter/free", "nvidia/nemotron-3-ultra:free"]
+      "models": ["free", "nvidia/nemotron-3-ultra:free", "google/gemma-4-31b-it:free"]
     },
     "anthropic": {
       "kind": "anthropic",
@@ -125,15 +125,22 @@ Configure provider `anthropic` with kind `anthropic` and base URL `https://api.a
 Start the proxy, then in another terminal:
 
 ```bash
-afcc claude       # launches installed claude binary using AFCC endpoint\nafcc claude-native # launches official Claude Code directly with your own Anthropic login
+afcc claude       # launches installed claude binary using AFCC endpoint
+afcc claude-native # launches official Claude Code directly with your own Anthropic login
 afcc codex        # launches codex with OpenAI-compatible endpoint
 afcc opencode     # launches opencode with OpenAI-compatible endpoint
-afcc cline        # best-effort launcher for a locally installed Cline CLI\nafcc pi           # launches Pi with Anthropic-compatible endpoint\nafcc aider        # launches Aider with OpenAI-compatible endpoint
+afcc cline        # best-effort launcher for a locally installed Cline CLI
+afcc pi           # launches Pi with Anthropic-compatible endpoint
+afcc aider        # launches Aider with OpenAI-compatible endpoint
 ```
 
 AFCC never installs or modifies Claude Code itself. Use your own supported authentication/credential. For actual Claude models under a Claude Free/Pro/Max/etc. entitlement, use `afcc claude-native`. It launches the unmodified official CLI directly and leaves Anthropic's own sign-in flow in control. Access and model choice are limited to what Anthropic grants that account; AFCC does not make paid models free. Do not route consumer subscription OAuth through the AFCC proxy.
 
-## More provider presets\n\nThe built-in catalog also includes Groq, Mistral, Cerebras, Fireworks, Together, Ollama, and LM Studio. Set the corresponding API key environment variable for hosted services. Ollama and LM Studio are configured as local, no-key endpoints by default. For Codex, use a provider that explicitly supports the Responses API (the OpenRouter preset is enabled for this route).\n\n## Environment variables
+## More provider presets
+
+The built-in catalog also includes Groq, Mistral, Cerebras, Fireworks, Together, Ollama, and LM Studio. Set the corresponding API key environment variable for hosted services. Ollama and LM Studio are configured as local, no-key endpoints by default. For Codex, use a provider that explicitly supports the Responses API (the OpenRouter preset is enabled for this route).
+
+## Environment variables
 
 - `AFCC_HOST` (default `127.0.0.1`)
 - `AFCC_PORT` (default `8082`)
@@ -147,7 +154,9 @@ AFCC never installs or modifies Claude Code itself. Use your own supported authe
 - `POST /v1/messages` — Anthropic Messages compatible; OpenAI chat providers are translated to Anthropic response/SSE format.
 - `POST /v1/messages/count_tokens` — conservative token estimate for clients that call the count endpoint.
 - `GET /v1/models` — configured model aliases and model IDs.
-- `POST /v1/chat/completions` — OpenAI Chat Completions compatible.\n- `POST /v1/responses` — OpenAI Responses API pass-through for providers explicitly configured with `responses_api: true`.\n- `POST /admin/api/providers/test` — local provider connectivity check.
+- `POST /v1/chat/completions` — OpenAI Chat Completions compatible.
+- `POST /v1/responses` — OpenAI Responses API pass-through for providers explicitly configured with `responses_api: true`.
+- `POST /admin/api/providers/test` — local provider connectivity check.
 - `GET /health` — health and selected default model.
 - `GET /admin` — local admin UI.
 - `GET/PUT /admin/api/config` — read/update non-secret configuration. Secrets remain in environment variables.
