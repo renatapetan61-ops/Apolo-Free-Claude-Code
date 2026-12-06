@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Local-first multi-provider AI coding gateway and CLI launcher"
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "MIT"}
+license = "MIT"
 authors = [{name = "Apolo contributors"}]
 dependencies = [
   "fastapi>=0.115,<1",
