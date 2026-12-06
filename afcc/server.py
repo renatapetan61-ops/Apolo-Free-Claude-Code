@@ -20,6 +20,7 @@ from .providers import (
     stream_openai_as_anthropic,
 )
 from .router import Route, candidate_models, resolve_route
+from .puter_native import request_puter_native, stream_puter_native
 
 app = FastAPI(title="Apolo Free Claude Code", version="0.2.0")
 
@@ -167,9 +168,13 @@ async def messages(request: Request, authorization: str | None = Header(default=
                 started = False
                 try:
                     route = resolve_route(candidate, cfg)
-                    stream = (stream_anthropic(route, body, timeout)
-                              if route.provider.get("kind") == "anthropic"
-                              else stream_openai_as_anthropic(route, body, timeout))
+                    kind = route.provider.get("kind")
+                    if kind == "anthropic":
+                        stream = stream_anthropic(route, body, timeout)
+                    elif kind == "puter_native":
+                        stream = stream_puter_native(route, body, timeout)
+                    else:
+                        stream = stream_openai_as_anthropic(route, body, timeout)
                     async for chunk in stream:
                         started = True
                         yield chunk
@@ -187,8 +192,11 @@ async def messages(request: Request, authorization: str | None = Header(default=
     for candidate in candidates:
         try:
             route = resolve_route(candidate, cfg)
-            if route.provider.get("kind") == "anthropic":
+            kind = route.provider.get("kind")
+            if kind == "anthropic":
                 return await _call_with_retry(request_anthropic, route, body, cfg)
+            if kind == "puter_native":
+                return await _call_with_retry(request_puter_native, route, body, cfg)
             return await _call_with_retry(request_openai, route, body, cfg)
         except (ProviderError, ValueError, httpx.HTTPError) as exc:
             errors.append(f"{candidate}: {exc}")
@@ -362,6 +370,9 @@ async def test_provider(request: Request):
         if provider.get("kind") == "anthropic":
             result = await request_anthropic(route, payload, float(cfg.get("request_timeout", 30)))
             answer = result.get("content", [])
+        elif provider.get("kind") == "puter_native":
+            result = await request_puter_native(route, payload, float(cfg.get("request_timeout", 30)))
+            answer = result.get("content", [])
         else:
             result = await request_openai(route, payload, float(cfg.get("request_timeout", 30)))
             answer = result.get("content", [])
@@ -380,6 +391,9 @@ async def discover_provider_models(request: Request):
     if not provider:
         raise HTTPException(404, f"Unknown provider: {provider_name}")
     route = Route(provider_name, provider, "")
+    if provider.get("kind") == "puter_native":
+        models = provider.get("models", [])
+        return {"provider": provider_name, "models": models, "count": len(models)}
     key = _api_key(route)
     base = provider.get("base_url", "").rstrip("/")
     if provider.get("kind") == "anthropic":
