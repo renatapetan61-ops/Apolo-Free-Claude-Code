@@ -18,6 +18,7 @@ def serve(
 ):
     """Start the local AFCC API gateway."""
     import uvicorn
+    load_config()
     uvicorn.run("afcc.server:app", host=host or os.getenv("AFCC_HOST", "127.0.0.1"),
                 port=port or int(os.getenv("AFCC_PORT", "8082")), reload=False)
 
@@ -30,8 +31,8 @@ def _launch(binary: str, profile: str, args: list[str]):
     host = os.getenv("AFCC_HOST", "127.0.0.1")
     port = os.getenv("AFCC_PORT", "8082")
     base = f"http://{host}:{port}"
-    token = os.getenv("AFCC_PROXY_TOKEN", "")
     cfg = load_config()
+    token = os.getenv("AFCC_PROXY_TOKEN", "")
     model = cfg.get("default_model", "openrouter/free")
     env = os.environ.copy()
     if profile == "claude":
