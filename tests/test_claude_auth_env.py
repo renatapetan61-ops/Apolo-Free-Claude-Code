@@ -32,3 +32,19 @@ def test_claude_launcher_uses_gateway_bearer_token(monkeypatch):
     assert "ANTHROPIC_API_KEY" not in env
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
     assert "CLAUDE_CODE_OAUTH_REFRESH_TOKEN" not in env
+
+
+
+def test_claude_launcher_enables_gateway_model_discovery(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(cli.shutil, "which", lambda binary: "/usr/bin/claude")
+    monkeypatch.setattr(cli, "_ensure_gateway", lambda: None)
+    monkeypatch.setattr(cli, "load_config", lambda: {"default_model": "openrouter/openrouter/free"})
+    monkeypatch.setattr(
+        cli.subprocess,
+        "call",
+        lambda command, env: captured.update(env=env) or 0,
+    )
+    with pytest.raises(typer.Exit):
+        cli._launch("claude", "claude", [])
+    assert captured["env"]["CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY"] == "1"

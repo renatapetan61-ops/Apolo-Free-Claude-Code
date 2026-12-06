@@ -10,7 +10,7 @@ AFCC is an independent community project and is not affiliated with or endorsed 
 
 ## Features
 
-- Anthropic Messages API: `POST /v1/messages`, token-count compatibility endpoint, model listing, SSE streaming.
+- Anthropic Messages API: `POST /v1/messages`, token-count compatibility endpoint, live provider model discovery for Claude Code's native `/model` picker, SSE streaming.
 - OpenAI Chat Completions API: `POST /v1/chat/completions`.
 - Provider adapters: Anthropic-native and OpenAI-compatible providers (NVIDIA NIM, OpenRouter, Google AI Studio OpenAI-compatible endpoint, DeepSeek, Groq, Cerebras, Together, Fireworks, compatible custom endpoints, LM Studio, Ollama).
 - Model aliases: default, Opus/Sonnet/Haiku-style aliases can map to any configured model. Alias names do **not** change the underlying model identity. When Claude Code sends a bare model ID (for example, after `/model`), AFCC first checks exact provider declarations and otherwise routes that ID through the provider namespace in `default_model`.
@@ -179,7 +179,7 @@ The built-in catalog also includes Groq, Mistral, Cerebras, Fireworks, Together,
 
 - `POST /v1/messages` — Anthropic Messages compatible; OpenAI chat providers are translated to Anthropic response/SSE format.
 - `POST /v1/messages/count_tokens` — conservative token estimate for clients that call the count endpoint.
-- `GET /v1/models` — configured model aliases and model IDs.
+- `GET /v1/models` — configured model aliases plus live model IDs discovered from every configured provider with valid credentials. Claude Code's native model picker can use this endpoint when gateway discovery is enabled.
 - `POST /v1/chat/completions` — OpenAI Chat Completions compatible.
 - `POST /v1/responses` — OpenAI Responses API pass-through for providers explicitly configured with `responses_api: true`.
 - `POST /admin/api/providers/test` — local provider connectivity check.
@@ -213,7 +213,7 @@ MIT. See [LICENSE](LICENSE).
 
 `afcc claude`, `afcc codex`, and `afcc opencode` start the local gateway automatically if it is not already running. They inject an AFCC endpoint and a local gateway token into the child process. Codex and OpenCode receive isolated AFCC client configurations under `~/.config/afcc/clients/`; the user's existing CLI configuration is not overwritten.
 
-- `afcc claude`: uses the local AFCC Anthropic-compatible endpoint and supplies the local gateway credential through `ANTHROPIC_AUTH_TOKEN` (Bearer authentication). It clears inherited Anthropic API/OAuth credentials so they cannot redirect the session to the native login flow. The Claude Code CLI's built-in authentication methods remain available outside this wrapper. The provider selected by AFCC still needs a valid provider credential.
+- `afcc claude`: uses the local AFCC Anthropic-compatible endpoint, supplies the local gateway credential through `ANTHROPIC_AUTH_TOKEN` (Bearer authentication), and enables Claude Code's native gateway model discovery so `/model` lists live models from configured providers. It clears inherited Anthropic API/OAuth credentials so they cannot redirect the session to the native login flow. The Claude Code CLI's built-in authentication methods remain available outside this wrapper. The provider selected by AFCC still needs a valid provider credential.
 - `afcc codex`: uses the AFCC OpenAI Responses API profile. The selected upstream provider must have `responses_api: true`.
 - `afcc opencode`: uses an isolated OpenAI-compatible AFCC profile.
 - `afcc claude-native`: intentionally launches the official Claude Code without AFCC. Anthropic's own login/API authentication is required in this mode.
