@@ -166,6 +166,7 @@ async def request_puter_native(
     route: Route, body: dict[str, Any], timeout: float
 ) -> dict[str, Any]:
     payload = _input(route, body, False)
+    process = None
     try:
         process = await asyncio.create_subprocess_exec(
             *_worker_command(),
@@ -179,6 +180,9 @@ async def request_puter_native(
             timeout=timeout,
         )
     except TimeoutError as exc:
+        if process is not None and process.returncode is None:
+            process.kill()
+            await process.wait()
         raise ProviderError("Puter SDK request timed out", 504) from exc
     except OSError as exc:
         raise ProviderError(f"Could not start Puter SDK worker: {exc}", 503) from exc
