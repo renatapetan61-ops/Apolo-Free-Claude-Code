@@ -47,6 +47,42 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "api_key_env": "GROQ_API_KEY",
             "models": [],
         },
+        "mistral": {
+            "kind": "openai",
+            "base_url": "https://api.mistral.ai/v1",
+            "api_key_env": "MISTRAL_API_KEY",
+            "models": [],
+        },
+        "cerebras": {
+            "kind": "openai",
+            "base_url": "https://api.cerebras.ai/v1",
+            "api_key_env": "CEREBRAS_API_KEY",
+            "models": [],
+        },
+        "fireworks": {
+            "kind": "openai",
+            "base_url": "https://api.fireworks.ai/inference/v1",
+            "api_key_env": "FIREWORKS_API_KEY",
+            "models": [],
+        },
+        "together": {
+            "kind": "openai",
+            "base_url": "https://api.together.xyz/v1",
+            "api_key_env": "TOGETHER_API_KEY",
+            "models": [],
+        },
+        "ollama": {
+            "kind": "openai",
+            "base_url": "http://127.0.0.1:11434/v1",
+            "api_key_optional": true,
+            "models": [],
+        },
+        "lm_studio": {
+            "kind": "openai",
+            "base_url": "http://127.0.0.1:1234/v1",
+            "api_key_optional": true,
+            "models": [],
+        },
     },
     "aliases": {},
 }
