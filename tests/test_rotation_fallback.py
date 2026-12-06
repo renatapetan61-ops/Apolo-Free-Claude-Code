@@ -1,5 +1,3 @@
-import pytest
-
 from afcc.providers import ProviderError, _api_key
 from afcc.router import Route
 from afcc.server import _should_fallback
