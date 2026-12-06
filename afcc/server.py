@@ -161,3 +161,41 @@ async def put_admin_config(request: Request):
         raise HTTPException(400, "Invalid configuration object")
     save_config(cfg)
     return {"saved": True, "config": public_config(load_config())}
+
+
+@app.post("/v1/responses")
+async def responses(request: Request, authorization: str | None = Header(default=None), x_api_key: str | None = Header(default=None)):
+    """OpenAI Responses API pass-through for providers that explicitly support it (e.g. OpenRouter)."""
+    _auth_or_401(authorization, x_api_key)
+    body = await request.json()
+    cfg = load_config()
+    errors: list[str] = []
+    for candidate in candidate_models(body.get("model"), cfg):
+        try:
+            route = resolve_route(candidate, cfg)
+            if route.provider.get("kind") != "openai" or not route.provider.get("responses_api"):
+                raise ProviderError(f"{route.provider_name} is not configured for the OpenAI Responses API", 400)
+            from .providers import _api_key
+            import httpx
+            key = _api_key(route)
+            base = route.provider.get("base_url", "").rstrip("/")
+            payload = dict(body)
+            payload["model"] = route.model
+            headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
+            async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client:
+                if body.get("stream"):
+                    async with client.stream("POST", f"{base}/responses", headers=headers, json=payload) as upstream:
+                        if upstream.is_error:
+                            detail = (await upstream.aread()).decode("utf-8", "replace")
+                            raise ProviderError(f"{route.provider_name}: {upstream.status_code} {detail[:600]}", upstream.status_code)
+                        async def relay():
+                            async for chunk in upstream.aiter_bytes():
+                                yield chunk
+                        return StreamingResponse(relay(), media_type=upstream.headers.get("content-type", "text/event-stream"))
+                upstream = await client.post(f"{base}/responses", headers=headers, json=payload)
+            if upstream.is_error:
+                raise ProviderError(f"{route.provider_name}: {upstream.status_code} {upstream.text[:600]}", upstream.status_code)
+            return JSONResponse(upstream.json())
+        except (ProviderError, ValueError) as exc:
+            errors.append(f"{candidate}: {exc}")
+    raise HTTPException(502, "Responses API routes failed: " + " | ".join(errors))
