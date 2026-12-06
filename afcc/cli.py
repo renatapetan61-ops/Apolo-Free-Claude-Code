@@ -33,7 +33,7 @@ def _launch(binary: str, profile: str, args: list[str]):
     base = f"http://{host}:{port}"
     cfg = load_config()
     token = os.getenv("AFCC_PROXY_TOKEN", "")
-    model = cfg.get("default_model", "openrouter/free")
+    model = cfg.get("default_model", "openrouter/openrouter/free")
     env = os.environ.copy()
     if profile == "claude":
         env["ANTHROPIC_BASE_URL"] = base
