@@ -327,7 +327,6 @@ async def stream_openai_as_anthropic(
             raise _upstream_error(route, response.status_code, detail)
 
         message_id = "msg_afcc_stream"
-        input_tokens = 0
         output_tokens = 0
         stop_reason = "end_turn"
         text_open = False
@@ -350,9 +349,7 @@ async def stream_openai_as_anthropic(
                 chunk = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            message_id = chunk.get("id") or message_id
             usage = chunk.get("usage") or {}
-            input_tokens = usage.get("prompt_tokens", input_tokens)
             output_tokens = usage.get("completion_tokens", output_tokens)
 
             for choice in chunk.get("choices", []):
