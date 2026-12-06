@@ -6,7 +6,6 @@ import json
 import os
 
 import httpx
-
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
@@ -202,15 +201,13 @@ async def responses(request: Request, authorization: str | None = Header(default
             route = resolve_route(candidate, cfg)
             if route.provider.get("kind") != "openai" or not route.provider.get("responses_api"):
                 raise ProviderError(f"{route.provider_name} is not configured for the OpenAI Responses API", 400)
-            from .providers import _api_key
-            import httpx
             key = _api_key(route)
             base = route.provider.get("base_url", "").rstrip("/")
             payload = dict(body)
             payload["model"] = route.model
             headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
             if body.get("stream"):
-                async def relay():
+                async def relay(base=base, headers=headers, payload=payload):
                     async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client, client.stream(
                         "POST", f"{base}/responses", headers=headers, json=payload
                     ) as upstream:
