@@ -174,11 +174,12 @@ async def admin():
 <style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:0 18px;background:#10131a;color:#e8edf5}pre,textarea{background:#1b2230;color:#dce7f7;padding:14px;border-radius:8px;width:100%;box-sizing:border-box}button{padding:10px 16px;border:0;border-radius:8px;background:#8b9cff;color:#111;font-weight:700}small{color:#9aa8bd}</style>
 <h1>Apolo Free Claude Code</h1><p>Local provider gateway · <small>Secrets are never displayed by this page.</small></p>
 <p id="status">Loading configuration…</p><textarea id="cfg" rows="26" spellcheck="false"></textarea><p><button onclick="save()">Save configuration</button> <button onclick="load()">Reload</button></p>
-<h2>Test a provider</h2><p><input id="provider" placeholder="provider id (e.g. openrouter)"><input id="model" placeholder="model id (optional)"><button onclick="testProvider()">Test provider</button></p><pre id="result"></pre>
+<h2>Test and discover a provider</h2><p><input id="provider" placeholder="provider id (e.g. openrouter)"><input id="model" placeholder="model ID (optional)"><button onclick="testProvider()">Test provider</button> <button onclick="discoverModels()">Discover models</button></p><pre id="result"></pre>
 <script>
 async function load(){let r=await fetch('/admin/api/config');let j=await r.json();document.querySelector('#cfg').value=JSON.stringify(j,null,2);document.querySelector('#status').textContent='Configuration loaded. API keys must be set in environment variables.'}
 async function save(){try{let body=JSON.parse(document.querySelector('#cfg').value);let r=await fetch('/admin/api/config',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.querySelector('#result').textContent=JSON.stringify(await r.json(),null,2)}catch(e){document.querySelector('#result').textContent=String(e)}}
 async function testProvider(){try{let r=await fetch('/admin/api/providers/test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({provider:document.querySelector('#provider').value,model:document.querySelector('#model').value||undefined})});document.querySelector('#result').textContent=JSON.stringify(await r.json(),null,2)}catch(e){document.querySelector('#result').textContent=String(e)}}
+async function discoverModels(){try{let p=encodeURIComponent(document.querySelector('#provider').value);let r=await fetch('/admin/api/providers/models?provider='+p);document.querySelector('#result').textContent=JSON.stringify(await r.json(),null,2)}catch(e){document.querySelector('#result').textContent=String(e)}}
 load();
 </script></html>""")
 
@@ -261,3 +262,33 @@ async def test_provider(request: Request):
         return {"ok": True, "provider": provider_name, "model": model_id, "sample": answer}
     except ProviderError as exc:
         raise HTTPException(exc.status_code, str(exc)) from exc
+
+
+@app.get("/admin/api/providers/models")
+async def discover_provider_models(request: Request):
+    if request.client and request.client.host not in ("127.0.0.1", "::1", "testclient"):
+        raise HTTPException(403, "Admin API is loopback-only")
+    provider_name = request.query_params.get("provider", "")
+    cfg = load_config()
+    provider = cfg.get("providers", {}).get(provider_name)
+    if not provider:
+        raise HTTPException(404, f"Unknown provider: {provider_name}")
+    route = Route(provider_name, provider, "")
+    key = _api_key(route)
+    base = provider.get("base_url", "").rstrip("/")
+    if provider.get("kind") == "anthropic":
+        url = f"{base}/v1/models"
+        headers = {"x-api-key": key, "anthropic-version": provider.get("anthropic_version", "2023-06-01")}
+    else:
+        url = f"{base}/models"
+        headers = {"Authorization": f"Bearer {key}"}
+    try:
+        async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 30))) as client:
+            response = await client.get(url, headers=headers)
+        if response.is_error:
+            raise HTTPException(response.status_code, f"Provider model discovery failed: {response.text[:500]}")
+        data = response.json()
+        models = [item.get("id") for item in data.get("data", []) if item.get("id")]
+        return {"provider": provider_name, "models": models, "count": len(models)}
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Provider model discovery failed: {exc}") from exc
