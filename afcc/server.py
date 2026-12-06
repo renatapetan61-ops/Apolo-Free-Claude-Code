@@ -121,7 +121,7 @@ async def messages(request: Request, authorization: str | None = Header(default=
                 except (ProviderError, ValueError, OSError, httpx.HTTPError) as exc:
                     errors.append(f"{candidate}: {exc}")
                     if not _should_fallback(exc):
-                        yield "event: error\\ndata: " + json.dumps({"type":"error","error":{"type":"invalid_request_error","message":str(exc)}}) + "\\n\\n"
+                        yield "event: error\ndata: " + json.dumps({"type":"error","error":{"type":"invalid_request_error","message":str(exc)}}) + "\n\n"
                         return
                     if started:
                         yield "event: error\ndata: " + json.dumps({"type":"error","error":{"type":"upstream_error","message":str(exc)}}) + "\n\n"
@@ -257,13 +257,13 @@ async def responses(request: Request, authorization: str | None = Header(default
                 except (ProviderError, ValueError, httpx.HTTPError) as exc:
                     failures.append(f"{candidate}: {exc}")
                     if started or not _should_fallback(exc):
-                        yield "event: error\\ndata: " + json.dumps(
+                        yield "event: error\ndata: " + json.dumps(
                             {"error": {"type": "upstream_error", "message": str(exc)}}
-                        ) + "\\n\\n"
+                        ) + "\n\n"
                         return
-            yield "event: error\\ndata: " + json.dumps(
+            yield "event: error\ndata: " + json.dumps(
                 {"error": {"type": "upstream_error", "message": "All routes failed: " + " | ".join(failures)}}
-            ) + "\\n\\n"
+            ) + "\n\n"
         return StreamingResponse(relay_responses(), media_type="text/event-stream")
 
     for candidate in candidates:
