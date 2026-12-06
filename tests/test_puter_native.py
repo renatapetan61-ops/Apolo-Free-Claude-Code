@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from afcc.providers import ProviderError
 from afcc.puter_native import (
     _anthropic_response,
     _input,
@@ -79,7 +80,7 @@ def test_native_input_passes_thinking_and_tool_schema(monkeypatch):
 
 def test_native_provider_reports_its_own_setup_command_when_token_is_missing(monkeypatch):
     monkeypatch.delenv("PUTER_AUTH_TOKEN", raising=False)
-    with pytest.raises(Exception) as exc:
+    with pytest.raises(ProviderError) as exc:
         _input(_route(), {
             "max_tokens": 32,
             "messages": [{"role": "user", "content": "hello"}],
