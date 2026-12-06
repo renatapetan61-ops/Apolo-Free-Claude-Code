@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
@@ -166,9 +167,9 @@ async def stream_anthropic(route: Route, body: dict[str, Any], timeout: float) -
     base = route.provider.get("base_url", "https://api.anthropic.com").rstrip("/")
     payload = _anthropic_payload(body, route.model)
     payload["stream"] = True
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        async with client.stream("POST", f"{base}/v1/messages",
-                                 headers=_anthropic_headers(route), json=payload) as response:
+    async with httpx.AsyncClient(timeout=timeout) as client, client.stream(
+        "POST", f"{base}/v1/messages", headers=_anthropic_headers(route), json=payload
+    ) as response:
             if response.is_error:
                 detail = (await response.aread()).decode("utf-8", "replace")
                 raise ProviderError(f"{route.provider_name}: {response.status_code} {detail[:800]}", response.status_code)
@@ -223,8 +224,9 @@ async def stream_openai_as_anthropic(
     base = route.provider.get("base_url", "").rstrip("/")
     headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
     payload = _openai_payload(body, route.model, True)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        async with client.stream("POST", f"{base}/chat/completions", headers=headers, json=payload) as response:
+    async with httpx.AsyncClient(timeout=timeout) as client, client.stream(
+        "POST", f"{base}/chat/completions", headers=headers, json=payload
+    ) as response:
             if response.is_error:
                 detail = (await response.aread()).decode("utf-8", "replace")
                 raise ProviderError(f"{route.provider_name}: {response.status_code} {detail[:800]}", response.status_code)
