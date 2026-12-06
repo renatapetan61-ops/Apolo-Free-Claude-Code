@@ -61,7 +61,7 @@ def claude(ctx: typer.Context):
 
 
 
-@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+@app.command("claude-native", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def claude_native(ctx: typer.Context):
     """Launch official Claude Code directly, without routing through the AFCC proxy."""
     executable = shutil.which("claude")
