@@ -37,10 +37,48 @@ def _api_key(route: Route) -> str:
         return key
     if route.provider.get("api_key_optional"):
         return "afcc-local"
+    if route.provider_name == "puter":
+        raise ProviderError(
+            "Puter auth token is missing. Set PUTER_AUTH_TOKEN in your .env file "
+            "or run 'afcc setup puter'. Create a token at https://puter.com/dashboard.",
+            401,
+        )
     label = ", ".join(env_names or []) or "provider api_key"
     raise ProviderError(
         f"Missing credential: set one of [{label}] for {route.provider_name}",
         401,
+    )
+
+
+def _upstream_error(route: Route, status_code: int, detail: str) -> ProviderError:
+    """Normalize provider errors while preserving useful upstream diagnostics."""
+    excerpt = detail.strip().replace("\\n", " ")[:600]
+    if route.provider_name == "puter":
+        lowered = detail.lower()
+        if status_code in (401, 403):
+            message = (
+                "Puter rejected PUTER_AUTH_TOKEN (invalid, expired, or not authorized). "
+                "Create a new token at https://puter.com/dashboard and update PUTER_AUTH_TOKEN."
+            )
+        elif status_code == 402 or any(
+            marker in lowered for marker in ("quota", "credit", "insufficient balance", "usage limit")
+        ):
+            message = (
+                "Puter account quota or usage allowance is exhausted. Check your Puter account "
+                "and billing/usage settings at https://puter.com/dashboard. The User-Pays model "
+                "may charge usage to your Puter account."
+            )
+        elif status_code == 429:
+            message = (
+                "Puter rate limit or account quota reached. Wait and retry, or check usage "
+                "limits at https://puter.com/dashboard."
+            )
+        else:
+            message = f"Puter API returned HTTP {status_code}: {excerpt or 'no error details'}"
+        return ProviderError(message, status_code)
+    return ProviderError(
+        f"{route.provider_name}: {status_code} {excerpt}",
+        status_code,
     )
 
 
@@ -173,7 +211,7 @@ async def request_anthropic(route: Route, body: dict[str, Any], timeout: float) 
             json=_anthropic_payload(body, route.model),
         )
     if response.is_error:
-        raise ProviderError(f"{route.provider_name}: {response.status_code} {response.text[:800]}", response.status_code)
+        raise _upstream_error(route, response.status_code, response.text)
     return response.json()
 
 
@@ -202,7 +240,7 @@ async def request_openai(route: Route, body: dict[str, Any], timeout: float) -> 
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post(f"{base}/chat/completions", headers=headers, json=payload)
     if response.is_error:
-        raise ProviderError(f"{route.provider_name}: {response.status_code} {response.text[:800]}", response.status_code)
+        raise _upstream_error(route, response.status_code, response.text)
     data = response.json()
     choice = (data.get("choices") or [{}])[0]
     message = choice.get("message", {})
