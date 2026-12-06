@@ -41,7 +41,10 @@ An alias such as `opus` or `sonnet` is only a routing label. The actual model is
 
 ## Genuine Anthropic inference
 
-For real Claude model output, use a credential authorized for the Anthropic API or an officially supported cloud inference provider. The request is billed/limited under that credential owner's agreement. AFCC does not grant free Anthropic quota.
+There are two separate modes:
+
+- **Native Claude Code mode:** `afcc claude-native` launches the official, unmodified Claude Code binary directly and removes the AFCC base-URL override. The user completes Anthropic's own sign-in. If Anthropic makes Claude Code available to that account's Free plan, the user receives real Claude model output within the Free plan's limits. This is not an AFCC-provided quota.
+- **Gateway mode:** `afcc claude` routes Messages API traffic through AFCC. For real Claude model output, use a credential authorized for the Anthropic API or an officially supported cloud inference provider. The request is billed/limited under that credential owner's agreement. AFCC does not grant free Anthropic quota.
 
 Do not import Claude.ai browser cookies, reuse OAuth subscription tokens, impersonate a subscriber, or route a consumer subscription through a shared gateway. Each user should authenticate using the official supported flow and their own provider credentials.
 
