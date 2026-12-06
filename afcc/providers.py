@@ -294,3 +294,50 @@ async def stream_openai_as_anthropic(
 
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+
+
+async def discover_provider_models(
+    cfg: dict[str, Any], timeout: float = 5.0
+) -> dict[str, list[str]]:
+    """Discover model IDs from every configured provider that has usable credentials."""
+    async def fetch_one(name: str, provider: dict[str, Any]) -> tuple[str, list[str]]:
+        base = provider.get("base_url", "").rstrip("/")
+        if not base:
+            return name, []
+        route = Route(name, provider, "")
+        try:
+            key = _api_key(route)
+        except ProviderError:
+            return name, []
+        if provider.get("kind") == "anthropic":
+            url = f"{base}/v1/models"
+            headers = {
+                "x-api-key": key,
+                "anthropic-version": provider.get("anthropic_version", "2023-06-01"),
+            }
+        else:
+            url = f"{base}/models"
+            headers = {"Authorization": f"Bearer {key}"}
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.get(url, headers=headers)
+            response.raise_for_status()
+            payload = response.json()
+            entries = payload.get("data", payload.get("models", []))
+            found = []
+            for item in entries if isinstance(entries, list) else []:
+                if isinstance(item, dict):
+                    model_id = item.get("id") or item.get("name")
+                    if model_id and model_id not in found:
+                        found.append(str(model_id))
+            return name, found
+        except (httpx.HTTPError, ValueError, TypeError):
+            # A provider that is offline or does not implement model discovery
+            # must not prevent Claude Code from seeing other configured models.
+            return name, []
+
+    results = await asyncio.gather(*(
+        fetch_one(name, provider)
+        for name, provider in cfg.get("providers", {}).items()
+    ))
+    return dict(results)
