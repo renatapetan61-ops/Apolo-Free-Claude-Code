@@ -373,40 +373,16 @@ async def stream_openai_as_anthropic(
 
                 for call in delta.get("tool_calls", []):
                     slot_index = call.get("index", 0)
-                    tool = tools.get(slot_index)
-                    if tool is None:
-                        tool = {"index": next_index, "id": "", "name": "", "arguments": "", "started": False}
-                        next_index += 1
-                        tools[slot_index] = tool
+                    tool = tools.setdefault(
+                        slot_index, {"id": "", "name": "", "arguments": ""}
+                    )
                     if call.get("id"):
                         tool["id"] += call["id"]
                     function = call.get("function") or {}
                     if function.get("name"):
                         tool["name"] += function["name"]
-                    arguments_delta = function.get("arguments", "")
-                    if arguments_delta:
-                        tool["arguments"] += arguments_delta
-                    if not tool["started"] and tool["name"] and tool["arguments"]:
-                        tool["started"] = True
-                        yield _sse("content_block_start", {
-                            "type": "content_block_start", "index": tool["index"],
-                            "content_block": {
-                                "type": "tool_use", "id": tool["id"] or f"toolu_{slot_index}",
-                                "name": tool["name"], "input": {},
-                            },
-                        })
-                        yield _sse("content_block_delta", {
-                            "type": "content_block_delta", "index": tool["index"],
-                            "delta": {"type": "input_json_delta",
-                                      "partial_json": tool["arguments"]},
-                        })
-                        tool["arguments"] = ""
-                    elif tool["started"] and arguments_delta:
-                        yield _sse("content_block_delta", {
-                            "type": "content_block_delta", "index": tool["index"],
-                            "delta": {"type": "input_json_delta",
-                                      "partial_json": arguments_delta},
-                        })
+                    if function.get("arguments"):
+                        tool["arguments"] += function["arguments"]
 
                 finish = choice.get("finish_reason")
                 if finish:
@@ -418,26 +394,25 @@ async def stream_openai_as_anthropic(
             yield _sse("content_block_stop", {
                 "type": "content_block_stop", "index": text_index,
             })
-        for tool in tools.values():
-            if not tool["started"]:
-                tool["started"] = True
-                yield _sse("content_block_start", {
-                    "type": "content_block_start", "index": tool["index"],
-                    "content_block": {
-                        "type": "tool_use", "id": tool["id"] or "toolu_afcc",
-                        "name": tool["name"] or "tool", "input": {},
+        for offset, tool in enumerate(tools.values(), start=next_index):
+            yield _sse("content_block_start", {
+                "type": "content_block_start", "index": offset,
+                "content_block": {
+                    "type": "tool_use", "id": tool["id"] or f"toolu_{offset}",
+                    "name": tool["name"] or "tool", "input": {},
+                },
+            })
+            if tool["arguments"]:
+                yield _sse("content_block_delta", {
+                    "type": "content_block_delta", "index": offset,
+                    "delta": {
+                        "type": "input_json_delta",
+                        "partial_json": tool["arguments"],
                     },
                 })
-                if tool["arguments"]:
-                    yield _sse("content_block_delta", {
-                        "type": "content_block_delta", "index": tool["index"],
-                        "delta": {"type": "input_json_delta",
-                                  "partial_json": tool["arguments"]},
-                    })
-            if tool["started"]:
-                yield _sse("content_block_stop", {
-                    "type": "content_block_stop", "index": tool["index"],
-                })
+            yield _sse("content_block_stop", {
+                "type": "content_block_stop", "index": offset,
+            })
         if tools:
             stop_reason = "tool_use"
         yield _sse("message_delta", {
