@@ -253,21 +253,20 @@ async def stream_puter_native(
             "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0},
         }})
 
-        async def pending_lines():
-            yield first_line
+        async def pending_parts():
+            yield first_part
             while True:
                 next_line = await asyncio.wait_for(
                     process.stdout.readline(), timeout=timeout
                 )
                 if not next_line:
                     break
-                yield next_line
+                try:
+                    yield json.loads(next_line)
+                except json.JSONDecodeError:
+                    continue
 
-        async for line in pending_lines():
-            try:
-                part = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+        async for part in pending_parts():
             kind = part.get("type")
 
             if kind == "text":
