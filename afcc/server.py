@@ -150,6 +150,13 @@ async def count_tokens(request: Request, authorization: str | None = Header(defa
 async def messages(request: Request, authorization: str | None = Header(default=None), x_api_key: str | None = Header(default=None)):
     _auth_or_401(authorization, x_api_key)
     body = await request.json()
+    # Preserve protocol negotiation headers for direct Anthropic-compatible routes.
+    # Credentials and hop-by-hop headers are deliberately excluded.
+    body["_afcc_forward_headers"] = {
+        name.lower(): value
+        for name, value in request.headers.items()
+        if name.lower() in {"anthropic-version", "anthropic-beta"}
+    }
     cfg = load_config()
     errors: list[str] = []
     timeout = float(cfg.get("request_timeout", 120))
