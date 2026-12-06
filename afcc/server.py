@@ -19,7 +19,7 @@ from .providers import (
     stream_anthropic,
     stream_openai_as_anthropic,
 )
-from .router import candidate_models, resolve_route
+from .router import Route, candidate_models, resolve_route
 
 app = FastAPI(title="Apolo Free Claude Code", version="0.1.0")
 
@@ -241,7 +241,6 @@ async def test_provider(request: Request):
     if not model:
         raise HTTPException(400, "Supply a model ID or declare one in provider.models")
     model_id = model.split("/", 1)[1] if model.startswith(provider_name + "/") else model
-    from .router import Route
     route = Route(provider_name, provider, model_id)
     try:
         payload = {"model": model_id, "max_tokens": 24, "messages": [{"role": "user", "content": "Reply with the single word OK."}]}
