@@ -27,6 +27,45 @@ def _api_key(route: Route) -> str:
     return key
 
 
+def _content_to_openai(content: Any) -> Any:
+    if not isinstance(content, list):
+        return content
+    parts: list[dict[str, Any]] = []
+    text_parts: list[str] = []
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("type")
+        if kind == "text":
+            text_parts.append(block.get("text", ""))
+        elif kind == "image":
+            source = block.get("source", {})
+            if source.get("type") == "base64":
+                parts.append({"type": "image_url", "image_url": {
+                    "url": f"data:{source.get('media_type', 'image/png')};base64,{source.get('data', '')}"
+                }})
+            elif source.get("type") == "url":
+                parts.append({"type": "image_url", "image_url": {"url": source.get("url")}})
+    if parts:
+        if text_parts:
+            parts.insert(0, {"type": "text", "text": "\n".join(text_parts)})
+        return parts
+    return "\n".join(text_parts)
+
+
+def _openai_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    result = []
+    for tool in tools:
+        if tool.get("type") == "custom":
+            continue
+        result.append({"type": "function", "function": {
+            "name": tool.get("name", "tool"),
+            "description": tool.get("description", ""),
+            "parameters": tool.get("input_schema", {"type": "object", "properties": {}}),
+        }})
+    return result
+
+
 def _openai_payload(body: dict[str, Any], model: str, stream: bool) -> dict[str, Any]:
     messages: list[dict[str, Any]] = []
     system = body.get("system")
@@ -39,41 +78,58 @@ def _openai_payload(body: dict[str, Any], model: str, stream: bool) -> dict[str,
         )
         if text:
             messages.append({"role": "system", "content": text})
+
     for item in body.get("messages", []):
         role = item.get("role", "user")
         content = item.get("content", "")
         if isinstance(content, list):
-            chunks = []
-            for block in content:
-                if not isinstance(block, dict):
-                    continue
-                if block.get("type") == "text":
-                    chunks.append(block.get("text", ""))
-                elif block.get("type") == "image":
-                    source = block.get("source", {})
-                    if source.get("type") == "base64":
-                        chunks.append({
-                            "type": "image_url",
-                            "image_url": {"url": f"data:{source.get('media_type','image/png')};base64,{source.get('data','')}"},
-                        })
-                    elif source.get("type") == "url":
-                        chunks.append({"type": "image_url", "image_url": {"url": source.get("url")}})
-            content = chunks if chunks else ""
-        messages.append({"role": role, "content": content})
+            tool_results = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"]
+            tool_uses = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_use"]
+            if role == "user" and tool_results:
+                for result in tool_results:
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": result.get("tool_use_id", ""),
+                        "content": _content_to_openai(result.get("content", "")),
+                    })
+                other = [b for b in content if b not in tool_results]
+                if other:
+                    messages.append({"role": role, "content": _content_to_openai(other)})
+                continue
+            if role == "assistant" and tool_uses:
+                text_content = _content_to_openai([b for b in content if b.get("type") != "tool_use"])
+                message: dict[str, Any] = {"role": "assistant", "content": text_content or None}
+                message["tool_calls"] = [{
+                    "id": b.get("id", ""),
+                    "type": "function",
+                    "function": {"name": b.get("name", ""), "arguments": json.dumps(b.get("input", {}))},
+                } for b in tool_uses]
+                messages.append(message)
+                continue
+        messages.append({"role": role, "content": _content_to_openai(content)})
+
     payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "stream": stream,
         "max_tokens": body.get("max_tokens", 4096),
     }
-    for src, dst in (
-        ("temperature", "temperature"), ("top_p", "top_p"),
-        ("stop_sequences", "stop"), ("tools", "tools"),
-    ):
+    for src, dst in (("temperature", "temperature"), ("top_p", "top_p"),
+                     ("stop_sequences", "stop")):
         if src in body:
             payload[dst] = body[src]
+    if body.get("tools"):
+        payload["tools"] = _openai_tools(body["tools"])
     if body.get("tool_choice") is not None:
-        payload["tool_choice"] = body["tool_choice"]
+        choice = body["tool_choice"]
+        if isinstance(choice, dict) and choice.get("type") == "tool":
+            payload["tool_choice"] = {"type": "function", "function": {"name": choice.get("name")}}
+        elif isinstance(choice, dict) and choice.get("type") == "any":
+            payload["tool_choice"] = "required"
+        elif isinstance(choice, dict) and choice.get("type") == "auto":
+            payload["tool_choice"] = "auto"
+        else:
+            payload["tool_choice"] = choice
     return payload
 
 
@@ -84,20 +140,19 @@ def _anthropic_payload(body: dict[str, Any], model: str) -> dict[str, Any]:
     return payload
 
 
-async def request_anthropic(
-    route: Route, body: dict[str, Any], timeout: float
-) -> dict[str, Any]:
-    key = _api_key(route)
-    base = route.provider.get("base_url", "https://api.anthropic.com").rstrip("/")
-    headers = {
-        "x-api-key": key,
-        "anthropic-version": "2023-06-01",
+def _anthropic_headers(route: Route) -> dict[str, str]:
+    return {
+        "x-api-key": _api_key(route),
+        "anthropic-version": route.provider.get("anthropic_version", "2023-06-01"),
         "content-type": "application/json",
     }
+
+
+async def request_anthropic(route: Route, body: dict[str, Any], timeout: float) -> dict[str, Any]:
+    base = route.provider.get("base_url", "https://api.anthropic.com").rstrip("/")
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post(
-            f"{base}/v1/messages",
-            headers=headers,
+            f"{base}/v1/messages", headers=_anthropic_headers(route),
             json=_anthropic_payload(body, route.model),
         )
     if response.is_error:
@@ -105,9 +160,24 @@ async def request_anthropic(
     return response.json()
 
 
-async def request_openai(
-    route: Route, body: dict[str, Any], timeout: float
-) -> dict[str, Any]:
+async def stream_anthropic(route: Route, body: dict[str, Any], timeout: float) -> AsyncIterator[str]:
+    base = route.provider.get("base_url", "https://api.anthropic.com").rstrip("/")
+    payload = _anthropic_payload(body, route.model)
+    payload["stream"] = True
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        async with client.stream("POST", f"{base}/v1/messages",
+                                 headers=_anthropic_headers(route), json=payload) as response:
+            if response.is_error:
+                detail = (await response.aread()).decode("utf-8", "replace")
+                raise ProviderError(f"{route.provider_name}: {response.status_code} {detail[:800]}", response.status_code)
+            async for line in response.aiter_lines():
+                if line.startswith(("event:", "data:")):
+                    yield line + "\n"
+                elif not line:
+                    yield "\n"
+
+
+async def request_openai(route: Route, body: dict[str, Any], timeout: float) -> dict[str, Any]:
     key = _api_key(route)
     base = route.provider.get("base_url", "").rstrip("/")
     headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
@@ -127,34 +197,26 @@ async def request_openai(
             args = json.loads(fn.get("arguments") or "{}")
         except json.JSONDecodeError:
             args = {}
-        blocks.append({
-            "type": "tool_use",
-            "id": call.get("id", "toolu_afcc"),
-            "name": fn.get("name", "tool"),
-            "input": args,
-        })
+        blocks.append({"type": "tool_use", "id": call.get("id", "toolu_afcc"),
+                       "name": fn.get("name", "tool"), "input": args})
     usage = data.get("usage", {})
     finish = choice.get("finish_reason")
-    stop_reason = "tool_use" if finish == "tool_calls" else ("max_tokens" if finish == "length" else "end_turn")
+    stop_reason = "tool_use" if finish == "tool_calls" else (
+        "max_tokens" if finish == "length" else "end_turn"
+    )
     return {
-        "id": data.get("id", "msg_afcc"),
-        "type": "message",
-        "role": "assistant",
-        "model": route.model,
-        "content": blocks,
-        "stop_reason": stop_reason,
+        "id": data.get("id", "msg_afcc"), "type": "message", "role": "assistant",
+        "model": route.model, "content": blocks, "stop_reason": stop_reason,
         "stop_sequence": None,
-        "usage": {
-            "input_tokens": usage.get("prompt_tokens", 0),
-            "output_tokens": usage.get("completion_tokens", 0),
-        },
+        "usage": {"input_tokens": usage.get("prompt_tokens", 0),
+                  "output_tokens": usage.get("completion_tokens", 0)},
     }
 
 
 async def stream_openai_as_anthropic(
     route: Route, body: dict[str, Any], timeout: float
 ) -> AsyncIterator[str]:
-    """Translate OpenAI SSE into Anthropic SSE; tool deltas are accumulated and emitted at completion."""
+    """Translate OpenAI SSE into Anthropic SSE. Tool arguments are emitted as a final JSON delta."""
     key = _api_key(route)
     base = route.provider.get("base_url", "").rstrip("/")
     headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
@@ -169,8 +231,8 @@ async def stream_openai_as_anthropic(
                 "model": route.model, "content": [], "stop_reason": None,
                 "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0}
             }})
-            yield _sse("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
-            text_index = 0
+            yield _sse("content_block_start", {"type": "content_block_start", "index": 0,
+                "content_block": {"type": "text", "text": ""}})
             tool_calls: dict[int, dict[str, Any]] = {}
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):
@@ -184,10 +246,9 @@ async def stream_openai_as_anthropic(
                     continue
                 for choice in chunk.get("choices", []):
                     delta = choice.get("delta", {})
-                    text_delta = delta.get("content")
-                    if text_delta:
+                    if delta.get("content"):
                         yield _sse("content_block_delta", {"type": "content_block_delta", "index": 0,
-                            "delta": {"type": "text_delta", "text": text_delta}})
+                            "delta": {"type": "text_delta", "text": delta["content"]}})
                     for tc in delta.get("tool_calls", []):
                         idx = tc.get("index", 0)
                         slot = tool_calls.setdefault(idx, {"id": "", "name": "", "arguments": ""})
