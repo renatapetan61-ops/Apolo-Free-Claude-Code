@@ -200,6 +200,7 @@ def setup_puter():
     })
 
     token = os.getenv("PUTER_AUTH_TOKEN", "").strip()
+    token_from_env = bool(token)
     if not token:
         token = typer.prompt(
             "Cole o token pessoal do Puter (https://puter.com/dashboard)",
@@ -229,7 +230,10 @@ def setup_puter():
     save_config(cfg)
     typer.echo("Provedor Puter configurado.")
     typer.echo(f"Modelo padrão: {cfg['default_model']}")
-    typer.echo("Token armazenado no arquivo privado de configuração (permissão 0600).")
+    if token_from_env:
+        typer.echo("Token será lido de PUTER_AUTH_TOKEN no ambiente/.env.")
+    else:
+        typer.echo("Token armazenado no arquivo privado de configuração (permissão 0600).")
     typer.echo("A disponibilidade e a cobrança dos modelos dependem da conta Puter.")
 
 
