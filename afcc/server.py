@@ -76,7 +76,7 @@ async def models(authorization: str | None = Header(default=None), x_api_key: st
     ids: set[str] = set()
     for provider_name, provider in cfg.get("providers", {}).items():
         for model_id in provider.get("models", []):
-            ids.add(model_id if "/" in model_id else f"{provider_name}/{model_id}")
+            ids.add(model_id if model_id.startswith(provider_name + "/") else f"{provider_name}/{model_id}")
     ids.update(cfg.get("aliases", {}).keys())
     ids.update(cfg.get("fallback_models", []))
     if cfg.get("default_model"):
