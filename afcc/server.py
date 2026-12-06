@@ -197,3 +197,32 @@ async def responses(request: Request, authorization: str | None = Header(default
         except (ProviderError, ValueError) as exc:
             errors.append(f"{candidate}: {exc}")
     raise HTTPException(502, "Responses API routes failed: " + " | ".join(errors))
+
+
+@app.post("/admin/api/providers/test")
+async def test_provider(request: Request):
+    if request.client and request.client.host not in ("127.0.0.1", "::1", "testclient"):
+        raise HTTPException(403, "Admin API is loopback-only")
+    body = await request.json()
+    provider_name = body.get("provider")
+    cfg = load_config()
+    provider = cfg.get("providers", {}).get(provider_name)
+    if not provider:
+        raise HTTPException(404, f"Unknown provider: {provider_name}")
+    model = body.get("model") or (provider.get("models") or [None])[0]
+    if not model:
+        raise HTTPException(400, "Supply a model ID or declare one in provider.models")
+    model_id = model.split("/", 1)[1] if model.startswith(provider_name + "/") else model
+    from .router import Route
+    route = Route(provider_name, provider, model_id)
+    try:
+        payload = {"model": model_id, "max_tokens": 24, "messages": [{"role": "user", "content": "Reply with the single word OK."}]}
+        if provider.get("kind") == "anthropic":
+            result = await request_anthropic(route, payload, float(cfg.get("request_timeout", 30)))
+            answer = result.get("content", [])
+        else:
+            result = await request_openai(route, payload, float(cfg.get("request_timeout", 30)))
+            answer = result.get("content", [])
+        return {"ok": True, "provider": provider_name, "model": model_id, "sample": answer}
+    except ProviderError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
