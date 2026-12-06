@@ -56,7 +56,7 @@ Create the config file:
 
 ```json
 {
-  "default_model": "openrouter/free",
+  "default_model": "openrouter/openrouter/free",
   "fallback_models": ["openrouter/nvidia/nemotron-3-ultra-550b-a55b-20260604:free", "openrouter/google/gemma-4-31b-it:free"],
   "providers": {
     "openrouter": {
