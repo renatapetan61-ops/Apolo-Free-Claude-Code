@@ -375,7 +375,7 @@ async def stream_openai_as_anthropic(
                     slot_index = call.get("index", 0)
                     tool = tools.get(slot_index)
                     if tool is None:
-                        tool = {"index": next_index, "id": "", "name": "", "started": False}
+                        tool = {"index": next_index, "id": "", "name": "", "arguments": "", "started": False}
                         next_index += 1
                         tools[slot_index] = tool
                     if call.get("id"):
@@ -383,20 +383,29 @@ async def stream_openai_as_anthropic(
                     function = call.get("function") or {}
                     if function.get("name"):
                         tool["name"] += function["name"]
-                    if not tool["started"] and function.get("arguments"):
+                    arguments_delta = function.get("arguments", "")
+                    if arguments_delta:
+                        tool["arguments"] += arguments_delta
+                    if not tool["started"] and tool["name"] and tool["arguments"]:
                         tool["started"] = True
                         yield _sse("content_block_start", {
                             "type": "content_block_start", "index": tool["index"],
                             "content_block": {
                                 "type": "tool_use", "id": tool["id"] or f"toolu_{slot_index}",
-                                "name": tool["name"] or "tool", "input": {},
+                                "name": tool["name"], "input": {},
                             },
                         })
-                    if function.get("arguments"):
                         yield _sse("content_block_delta", {
                             "type": "content_block_delta", "index": tool["index"],
                             "delta": {"type": "input_json_delta",
-                                      "partial_json": function["arguments"]},
+                                      "partial_json": tool["arguments"]},
+                        })
+                        tool["arguments"] = ""
+                    elif tool["started"] and arguments_delta:
+                        yield _sse("content_block_delta", {
+                            "type": "content_block_delta", "index": tool["index"],
+                            "delta": {"type": "input_json_delta",
+                                      "partial_json": arguments_delta},
                         })
 
                 finish = choice.get("finish_reason")
@@ -419,6 +428,12 @@ async def stream_openai_as_anthropic(
                         "name": tool["name"] or "tool", "input": {},
                     },
                 })
+                if tool["arguments"]:
+                    yield _sse("content_block_delta", {
+                        "type": "content_block_delta", "index": tool["index"],
+                        "delta": {"type": "input_json_delta",
+                                  "partial_json": tool["arguments"]},
+                    })
             if tool["started"]:
                 yield _sse("content_block_stop", {
                     "type": "content_block_stop", "index": tool["index"],
