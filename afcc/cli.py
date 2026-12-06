@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 import typer
 
+from . import __version__
 from .config import load_config, save_config
 from .updater import list_updates as show_updates
 from .updater import update as self_update
@@ -23,7 +24,11 @@ def root(
     ctx: typer.Context,
     update: bool = typer.Option(False, "--update", help="Fetch and install the latest official AFCC release."),
     list_updates: bool = typer.Option(False, "--list-updates", help="List commits available from the official repository."),
+    version: bool = typer.Option(False, "--version", "-v", help="Show the installed AFCC version.", is_eager=True),
 ):
+    if version:
+        typer.echo(f"Apolo Free Claude Code (AFCC) {__version__}")
+        raise typer.Exit()
     if update and list_updates:
         raise typer.BadParameter("Use --update or --list-updates, not both.")
     if update:
