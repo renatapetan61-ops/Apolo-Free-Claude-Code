@@ -27,12 +27,23 @@ Actual Claude model inference is available only when the account/provider creden
 
 Requires Python 3.11+.
 
+### One-line installer (Ubuntu/Debian, including Linux inside Termux)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/renatapetan61-ops/Apolo-Free-Claude-Code/main/install.sh | bash
+```
+
+The installer clones the official repository, chooses the Ubuntu/Debian **Linux** Python interpreter, creates `.venv-linux`, and installs AFCC. In Termux, run this command **inside Ubuntu/Debian Proot**, not in the Termux host shell.
+
+Manual installation:
+
 ```bash
 git clone https://github.com/renatapetan61-ops/Apolo-Free-Claude-Code.git
 cd Apolo-Free-Claude-Code
-python -m venv .venv
-. .venv/bin/activate
-pip install -e .
+/usr/bin/python3 -m venv .venv-linux
+. .venv-linux/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e .
 cp .env.example .env
 afcc serve
 ```
