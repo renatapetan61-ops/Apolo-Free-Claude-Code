@@ -142,7 +142,14 @@ def _launch(binary: str, profile: str, args: list[str]):
 
     if profile == "claude":
         env["ANTHROPIC_BASE_URL"] = base
-        env["ANTHROPIC_API_KEY"] = token
+        # Claude Code treats ANTHROPIC_API_KEY as a key that may need interactive
+        # approval on first launch. AFCC authenticates its local gateway with a
+        # bearer token, so use the matching ANTHROPIC_AUTH_TOKEN variable instead.
+        # Remove inherited Anthropic credentials so they cannot override AFCC.
+        env.pop("ANTHROPIC_API_KEY", None)
+        env["ANTHROPIC_AUTH_TOKEN"] = token
+        env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+        env.pop("CLAUDE_CODE_OAUTH_REFRESH_TOKEN", None)
         env["ANTHROPIC_MODEL"] = model
         env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
         env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
