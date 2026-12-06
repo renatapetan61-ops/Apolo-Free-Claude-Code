@@ -158,10 +158,12 @@ async def admin():
     return HTMLResponse("""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AFCC Admin</title>
 <style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:0 18px;background:#10131a;color:#e8edf5}pre,textarea{background:#1b2230;color:#dce7f7;padding:14px;border-radius:8px;width:100%;box-sizing:border-box}button{padding:10px 16px;border:0;border-radius:8px;background:#8b9cff;color:#111;font-weight:700}small{color:#9aa8bd}</style>
 <h1>Apolo Free Claude Code</h1><p>Local provider gateway · <small>Secrets are never displayed by this page.</small></p>
-<p id="status">Loading configuration…</p><textarea id="cfg" rows="26" spellcheck="false"></textarea><p><button onclick="save()">Save configuration</button> <button onclick="load()">Reload</button></p><pre id="result"></pre>
+<p id="status">Loading configuration…</p><textarea id="cfg" rows="26" spellcheck="false"></textarea><p><button onclick="save()">Save configuration</button> <button onclick="load()">Reload</button></p>
+<h2>Test a provider</h2><p><input id="provider" placeholder="provider id (e.g. openrouter)"><input id="model" placeholder="model id (optional)"><button onclick="testProvider()">Test provider</button></p><pre id="result"></pre>
 <script>
 async function load(){let r=await fetch('/admin/api/config');let j=await r.json();document.querySelector('#cfg').value=JSON.stringify(j,null,2);document.querySelector('#status').textContent='Configuration loaded. API keys must be set in environment variables.'}
 async function save(){try{let body=JSON.parse(document.querySelector('#cfg').value);let r=await fetch('/admin/api/config',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.querySelector('#result').textContent=JSON.stringify(await r.json(),null,2)}catch(e){document.querySelector('#result').textContent=String(e)}}
+async function testProvider(){try{let r=await fetch('/admin/api/providers/test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({provider:document.querySelector('#provider').value,model:document.querySelector('#model').value||undefined})});document.querySelector('#result').textContent=JSON.stringify(await r.json(),null,2)}catch(e){document.querySelector('#result').textContent=String(e)}}
 load();
 </script></html>""")
 
