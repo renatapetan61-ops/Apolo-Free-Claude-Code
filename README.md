@@ -128,12 +128,12 @@ Start the proxy, then in another terminal:
 afcc claude       # launches installed claude binary using AFCC endpoint
 afcc codex        # launches codex with OpenAI-compatible endpoint
 afcc opencode     # launches opencode with OpenAI-compatible endpoint
-afcc cline        # exports compatible environment for Cline CLI if installed
+afcc cline        # best-effort launcher for a locally installed Cline CLI\nafcc pi           # launches Pi with Anthropic-compatible endpoint\nafcc aider        # launches Aider with OpenAI-compatible endpoint
 ```
 
 AFCC never installs or modifies Claude Code itself. Use your own supported authentication/credential. For a direct Claude subscription sign-in, use the official unmodified Claude Code login flow and do not route subscription OAuth through AFCC.
 
-## Environment variables
+## More provider presets\n\nThe built-in catalog also includes Groq, Mistral, Cerebras, Fireworks, Together, Ollama, and LM Studio. Set the corresponding API key environment variable for hosted services. Ollama and LM Studio are configured as local, no-key endpoints by default. For Codex, use a provider that explicitly supports the Responses API (the OpenRouter preset is enabled for this route).\n\n## Environment variables
 
 - `AFCC_HOST` (default `127.0.0.1`)
 - `AFCC_PORT` (default `8082`)
@@ -147,7 +147,7 @@ AFCC never installs or modifies Claude Code itself. Use your own supported authe
 - `POST /v1/messages` — Anthropic Messages compatible; OpenAI chat providers are translated to Anthropic response/SSE format.
 - `POST /v1/messages/count_tokens` — conservative token estimate for clients that call the count endpoint.
 - `GET /v1/models` — configured model aliases and model IDs.
-- `POST /v1/chat/completions` — OpenAI Chat Completions compatible.
+- `POST /v1/chat/completions` — OpenAI Chat Completions compatible.\n- `POST /v1/responses` — OpenAI Responses API pass-through for providers explicitly configured with `responses_api: true`.\n- `POST /admin/api/providers/test` — local provider connectivity check.
 - `GET /health` — health and selected default model.
 - `GET /admin` — local admin UI.
 - `GET/PUT /admin/api/config` — read/update non-secret configuration. Secrets remain in environment variables.
