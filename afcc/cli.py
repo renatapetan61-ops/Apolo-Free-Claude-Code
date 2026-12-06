@@ -103,7 +103,7 @@ def _write_opencode_config(base: str, model: str, token: str) -> Path:
     home = Path.home() / ".config" / "afcc" / "clients" / "opencode"
     home.mkdir(parents=True, exist_ok=True)
     # OpenCode reads this isolated config through OPENCODE_CONFIG, preserving the user's own config.
-    model_id = model.split("/", 1)[1] if "/" in model else model
+    model_id = model
     config = {
         "$schema": "https://opencode.ai/config.json",
         "provider": {
