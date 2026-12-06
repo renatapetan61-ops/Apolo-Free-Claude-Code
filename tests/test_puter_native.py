@@ -56,7 +56,13 @@ def test_native_input_passes_thinking_and_tool_schema(monkeypatch):
         "max_tokens": 2048,
         "thinking": {"type": "enabled", "budget_tokens": 4096},
         "reasoning_effort": "high",
-        "messages": [{"role": "user", "content": "inspect"}],
+        "messages": [
+            {"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "reasoning", "signature": "signed"},
+                {"type": "text", "text": "previous answer"},
+            ]},
+            {"role": "user", "content": "inspect"},
+        ],
         "tools": [{
             "name": "read_file",
             "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}},
@@ -68,6 +74,7 @@ def test_native_input_passes_thinking_and_tool_schema(monkeypatch):
     assert payload["source"]["thinking"]["budget_tokens"] == 4096
     assert payload["source"]["reasoning_effort"] == "high"
     assert payload["payload"]["tools"][0]["function"]["name"] == "read_file"
+    assert payload["payload"]["messages"][0]["reasoning_details"][0]["signature"] == "signed"
 
 
 def test_native_quota_errors_are_actionable():
