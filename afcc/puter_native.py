@@ -64,6 +64,11 @@ def _worker_error(stderr: bytes, returncode: int) -> ProviderError:
         error = {"message": raw or f"Node worker exited with code {returncode}"}
     message = str(error.get("message") or "Puter SDK request failed")
     lowered = message.lower()
+    if "cannot find module" in lowered and "@heyputer/puter.js" in lowered:
+        return ProviderError(
+            "Puter.js SDK is not installed. Run 'afcc setup puter-native' to install it.",
+            503,
+        )
     if any(word in lowered for word in ("quota", "credit", "balance", "usage limit")):
         message = (
             "Puter native SDK reported an account quota/credit limit. Check the "
