@@ -18,6 +18,7 @@ from .providers import (
     request_openai,
     stream_anthropic,
     stream_openai_as_anthropic,
+    discover_provider_models,
 )
 from .router import Route, candidate_models, resolve_route
 
@@ -129,8 +130,11 @@ async def models(authorization: str | None = Header(default=None), x_api_key: st
     _auth_or_401(authorization, x_api_key)
     cfg = load_config()
     ids: set[str] = set()
+    discovered = await discover_provider_models(cfg)
     for provider_name, provider in cfg.get("providers", {}).items():
-        for model_id in provider.get("models", []):
+        model_ids = list(provider.get("models", []))
+        model_ids.extend(discovered.get(provider_name, []))
+        for model_id in model_ids:
             ids.add(f"{provider_name}/{model_id}")
     ids.update(cfg.get("aliases", {}).keys())
     ids.update(cfg.get("fallback_models", []))
