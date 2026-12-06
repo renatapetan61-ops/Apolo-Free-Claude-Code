@@ -17,6 +17,8 @@ AFCC is an independent community project and is not affiliated with or endorsed 
 - Ordered model/provider fallback, bounded retries, timeout handling, and per-provider API keys.
 - Local-only admin page and JSON config API.
 - CLI launch profiles for Claude Code, Codex, OpenCode, Pi, Aider, Cline (best-effort), and a generic launcher for compatible tools. Each CLI remains its original, unmodified upstream binary.
+- Installed version display with `afcc --version` or `afcc -v`.
+- Friendly gateway landing page at `/`, with links to the admin panel, health endpoint, model list, and API docs.
 - Secret values are read from environment variables or a local config file; never commit real keys.
 
 ## Reality about “free Claude”
@@ -50,6 +52,7 @@ cp .env.example .env
 afcc serve
 ```
 
+Home: http://127.0.0.1:8082  
 Admin UI: http://127.0.0.1:8082/admin  
 Health: http://127.0.0.1:8082/health  
 Models: http://127.0.0.1:8082/v1/models
@@ -133,6 +136,15 @@ export ANTHROPIC_API_KEY="your-own-Anthropic-API-key"
 ```
 
 Configure provider `anthropic` with kind `anthropic` and base URL `https://api.anthropic.com`. Current example API model IDs are `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, and `claude-haiku-5-5`; check Anthropic's model catalog for changes. Requests are billed/limited under that key owner's Anthropic agreement. For Bedrock or Vertex, configure a provider endpoint/credential according to that provider's official instructions; this initial release does not pretend those credentials are interchangeable with an Anthropic API key.
+
+## CLI version
+
+Show the version of the AFCC package installed in the active Python environment:
+
+```bash
+afcc --version
+afcc -v
+```
 
 ## Launch coding CLIs
 
@@ -320,4 +332,4 @@ afcc providers
 afcc models
 ```
 
-The local gateway defaults to `127.0.0.1:8082`. Start it manually with `afcc serve`, or let `afcc claude`, `afcc codex`, or `afcc opencode` start it on demand.
+The local gateway defaults to `127.0.0.1:8082`. Start it manually with `afcc serve`, or let `afcc claude`, `afcc codex`, or `afcc opencode` start it on demand. Opening `http://127.0.0.1:8082/` displays the AFCC home page; `/admin`, `/health`, `/v1/models`, and `/docs` link to the main interfaces. The root page is not an API endpoint; use `/health` to check the gateway status.
