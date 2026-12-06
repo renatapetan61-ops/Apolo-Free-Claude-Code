@@ -223,7 +223,50 @@ async def responses(request: Request, authorization: str | None = Header(default
     body = await request.json()
     cfg = load_config()
     errors: list[str] = []
-    for candidate in candidate_models(body.get("model"), cfg):
+    candidates = candidate_models(body.get("model"), cfg)
+    if body.get("stream"):
+        async def relay_responses():
+            failures: list[str] = []
+            for candidate in candidates:
+                started = False
+                try:
+                    route = resolve_route(candidate, cfg)
+                    if route.provider.get("kind") != "openai" or not route.provider.get("responses_api"):
+                        raise ProviderError(
+                            f"{route.provider_name} is not configured for the OpenAI Responses API", 400
+                        )
+                    key = _api_key(route)
+                    base = route.provider.get("base_url", "").rstrip("/")
+                    payload = dict(body)
+                    payload["model"] = route.model
+                    headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
+                    async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client:
+                        async with client.stream(
+                            "POST", f"{base}/responses", headers=headers, json=payload
+                        ) as upstream:
+                            if upstream.is_error:
+                                detail = (await upstream.aread()).decode("utf-8", "replace")
+                                raise ProviderError(
+                                    f"{route.provider_name}: {upstream.status_code} {detail[:600]}",
+                                    upstream.status_code,
+                                )
+                            async for chunk in upstream.aiter_bytes():
+                                started = True
+                                yield chunk
+                    return
+                except (ProviderError, ValueError, httpx.HTTPError) as exc:
+                    failures.append(f"{candidate}: {exc}")
+                    if started or not _should_fallback(exc):
+                        yield "event: error\\ndata: " + json.dumps(
+                            {"error": {"type": "upstream_error", "message": str(exc)}}
+                        ) + "\\n\\n"
+                        return
+            yield "event: error\\ndata: " + json.dumps(
+                {"error": {"type": "upstream_error", "message": "All routes failed: " + " | ".join(failures)}}
+            ) + "\\n\\n"
+        return StreamingResponse(relay_responses(), media_type="text/event-stream")
+
+    for candidate in candidates:
         try:
             route = resolve_route(candidate, cfg)
             if route.provider.get("kind") != "openai" or not route.provider.get("responses_api"):
@@ -233,20 +276,12 @@ async def responses(request: Request, authorization: str | None = Header(default
             payload = dict(body)
             payload["model"] = route.model
             headers = {"Authorization": f"Bearer {key}", "content-type": "application/json"}
-            if body.get("stream"):
-                async def relay(base=base, headers=headers, payload=payload):
-                    async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client, client.stream(
-                        "POST", f"{base}/responses", headers=headers, json=payload
-                    ) as upstream:
-                            async for chunk in upstream.aiter_bytes():
-                                yield chunk
-                return StreamingResponse(relay(), media_type="text/event-stream")
             async with httpx.AsyncClient(timeout=float(cfg.get("request_timeout", 120))) as client:
                 upstream = await client.post(f"{base}/responses", headers=headers, json=payload)
             if upstream.is_error:
                 raise ProviderError(f"{route.provider_name}: {upstream.status_code} {upstream.text[:600]}", upstream.status_code)
             return JSONResponse(upstream.json())
-        except (ProviderError, ValueError) as exc:
+        except (ProviderError, ValueError, httpx.HTTPError) as exc:
             errors.append(f"{candidate}: {exc}")
             if not _should_fallback(exc):
                 raise HTTPException(400, str(exc)) from exc
