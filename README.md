@@ -133,7 +133,7 @@ including token counting, non-streaming messages, SSE message events, tool calls
 finish-reason translation, usage reporting, and the `anthropic-version` / `anthropic-beta`
 headers when forwarding to a native Anthropic-compatible provider. For OpenAI-compatible
 providers such as the Puter preset, AFCC translates text, supported image inputs, tool calls,
-and incremental tool-argument deltas. Anthropic-only features that have no OpenAI equivalent
+and tool-argument JSON deltas. Anthropic-only features that have no OpenAI equivalent
 (such as signed thinking blocks, Anthropic prompt-cache controls, and server-side Anthropic
 tools/citations) cannot be faithfully synthesized by this bridge. Use a provider configured
 with `kind: "anthropic"` when those features are required. The upstream provider must also
