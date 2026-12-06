@@ -12,7 +12,8 @@ import httpx
 import typer
 
 from .config import load_config, save_config
-from .updater import list_updates as show_updates, update as self_update
+from .updater import list_updates as show_updates
+from .updater import update as self_update
 
 app = typer.Typer(help="Apolo Free Claude Code gateway and CLI launcher.")
 
